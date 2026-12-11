@@ -48,6 +48,23 @@ import {
 } from "@/lib/supabase/repository";
 
 const SAMPLE_KEY = "payday-budget-sample";
+
+export function authErrorMessage(error: { message: string; status?: number; code?: string }): string {
+  const text = `${error.code ?? ""} ${error.message}`.toLowerCase();
+  if (error.status === 429 || text.includes("rate limit") || text.includes("over_email_send_rate_limit")) {
+    return "Too many emails sent. Wait a few minutes, then try again.";
+  }
+  if (text.includes("email not confirmed") || text.includes("email_not_confirmed")) {
+    return "Confirm your email first. Use Resend confirmation below.";
+  }
+  if (text.includes("expired") || text.includes("otp")) {
+    return "That link expired. Resend a new one below.";
+  }
+  if (text.includes("already registered") || text.includes("user_already_exists")) {
+    return "This email already has an account. Sign in or reset the password.";
+  }
+  return error.message;
+}
 const PERIOD_KEY = "payday-budget-period";
 
 export type DialogRequest =
@@ -81,6 +98,7 @@ type WorkspaceValue = {
   signIn: (email: string, password: string) => Promise<ActionResult>;
   signUp: (email: string, password: string) => Promise<ActionResult & { needsConfirmation?: boolean }>;
   requestPasswordReset: (email: string) => Promise<ActionResult>;
+  resendConfirmation: (email: string) => Promise<ActionResult>;
   updatePassword: (password: string) => Promise<ActionResult>;
   signOut: () => Promise<void>;
   setPeriodStart: (iso: string) => void;
@@ -278,7 +296,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const client = createBrowserSupabase();
         if (!client) return { ok: false, error: "Add your Supabase URL and anon key before signing in. Sample workspaces still work." };
         const result = await client.auth.signInWithPassword({ email: emailAddress, password });
-        if (result.error) return { ok: false, error: result.error.message };
+        if (result.error) return { ok: false, error: authErrorMessage(result.error) };
         try {
           await reloadUser();
           router.push("/overview");
@@ -296,7 +314,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           password,
           options: { emailRedirectTo: `${origin}/auth/callback?next=/overview` },
         });
-        if (result.error) return { ok: false, error: result.error.message };
+        if (result.error) return { ok: false, error: authErrorMessage(result.error) };
+        if (result.data.user && result.data.user.identities?.length === 0) {
+          return { ok: false, error: "This email already has an account. Sign in or reset the password." };
+        }
         if (!result.data.session) return { ok: true, needsConfirmation: true };
         await reloadUser();
         router.push("/overview");
@@ -308,7 +329,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const result = await client.auth.resetPasswordForEmail(emailAddress, {
           redirectTo: `${window.location.origin}/auth/callback?next=/auth/reset`,
         });
-        if (result.error) return { ok: false, error: result.error.message };
+        if (result.error) return { ok: false, error: authErrorMessage(result.error) };
+        return { ok: true };
+      },
+      resendConfirmation: async (emailAddress) => {
+        const client = createBrowserSupabase();
+        if (!client) return { ok: false, error: "Add your Supabase URL and anon key before resending." };
+        const result = await client.auth.resend({
+          type: "signup",
+          email: emailAddress,
+          options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=/overview` },
+        });
+        if (result.error) return { ok: false, error: authErrorMessage(result.error) };
         return { ok: true };
       },
       updatePassword: async (password) => {

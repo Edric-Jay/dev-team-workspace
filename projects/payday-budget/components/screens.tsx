@@ -1043,10 +1043,30 @@ export function AuthScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [showResend, setShowResend] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
   const hydrated = useHydrated();
   useEffect(() => {
     if (hydrated && (workspace.mode === "sample" || workspace.mode === "user")) router.replace("/overview");
   }, [hydrated, router, workspace.mode]);
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const reason = query.get("auth_error") ?? hash.get("error_code") ?? hash.get("error");
+    if (!reason) return;
+    setMessage(
+      /expired|otp/i.test(reason)
+        ? "That confirmation link expired. Enter your email and resend it."
+        : "That link didn't work. Enter your email and resend it.",
+    );
+    setShowResend(true);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setTimeout(() => setCooldown(cooldown - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldown]);
   if (!hydrated || workspace.mode === "loading") return <p role="status" className="p-6 text-sm text-muted-foreground">Loading Payday Budget…</p>;
   if (workspace.mode === "sample" || workspace.mode === "user") {
     return <p role="status" className="p-6 text-sm text-muted-foreground">Opening your workspace…</p>;
@@ -1068,8 +1088,23 @@ export function AuthScreen() {
       return;
     }
     const result = mode === "create" ? await workspace.signUp(email, password) : await workspace.signIn(email, password);
-    if (!result.ok) setMessage(result.error);
-    else if ("needsConfirmation" in result && result.needsConfirmation) setMessage("Check your email to confirm the account, then sign in.");
+    if (!result.ok) {
+      setMessage(result.error);
+      if (/confirm|expired/i.test(result.error)) setShowResend(true);
+    } else if ("needsConfirmation" in result && result.needsConfirmation) {
+      setMessage("Check your email to confirm the account, then sign in.");
+      setShowResend(true);
+      setCooldown(60);
+    }
+  }
+  async function resend() {
+    if (!email.includes("@")) {
+      setMessage("Enter the email you signed up with.");
+      return;
+    }
+    const result = await workspace.resendConfirmation(email);
+    setMessage(result.ok ? "New confirmation email sent. Check your inbox and spam." : result.error);
+    if (result.ok) setCooldown(60);
   }
   return (
     <main className="mx-auto grid min-h-full w-full max-w-sm content-center gap-6 px-4 py-10">
@@ -1085,10 +1120,18 @@ export function AuthScreen() {
           {mode === "reset" ? null : <Field label="Password" htmlFor="auth-password"><Input id="auth-password" type="password" autoComplete={mode === "create" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} /></Field>}
           {message ? <p role="status" className="text-sm">{message}</p> : null}
           <Button type="submit" className="h-11">{mode === "create" ? "Create account" : mode === "reset" ? "Send reset link" : "Sign in"}</Button>
+          {showResend && mode !== "reset" ? (
+            <Button type="button" variant="outline" disabled={cooldown > 0} onClick={() => void resend()}>
+              {cooldown > 0 ? `Resend confirmation (${cooldown}s)` : "Resend confirmation"}
+            </Button>
+          ) : null}
         </form>
         <div className="mt-3 flex flex-wrap justify-between gap-2">
           <Button type="button" variant="ghost" className="px-2" onClick={() => setMode(mode === "create" ? "sign-in" : "create")}>{mode === "create" ? "Have an account? Sign in" : "Create account"}</Button>
           <Button type="button" variant="ghost" className="px-2" onClick={() => setMode(mode === "reset" ? "sign-in" : "reset")}>{mode === "reset" ? "Back to sign in" : "Reset password"}</Button>
+          {showResend || mode === "reset" ? null : (
+            <Button type="button" variant="ghost" className="px-2" onClick={() => setShowResend(true)}>Didn&apos;t get the email?</Button>
+          )}
         </div>
       </Card>
       <section aria-labelledby="sample-heading" className="grid gap-3">
