@@ -1,0 +1,22 @@
+---
+description: Pipeline order, gates, and same-chat parallel limits
+alwaysApply: true
+---
+
+# Workflow
+
+Order: requirements, architecture, planning, development, integration, testing, security review, code review, human approval, deployment.
+
+- Collaborative mode stops before the next stage.
+- Architecture approval is required before planning or coding.
+- Security approval is required before code review.
+- Merge approval is required before merging to the main branch.
+- Production approval is required before a production release.
+- Same-chat parallel work is limited to lanes with separate write directories. Do not describe unrun work as running.
+
+Gate file:
+
+```markdown
+- Gate: architecture
+- Status: pending
+```

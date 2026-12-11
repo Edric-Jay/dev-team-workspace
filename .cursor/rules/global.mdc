@@ -1,0 +1,22 @@
+---
+description: Agency session behavior, report format, and approval limits
+alwaysApply: true
+---
+
+# Global
+
+1. Read `agency/orchestration/workflow-state.md` before editing.
+2. Work on the active project only. If the id is empty or ambiguous, ask the user to select one.
+3. Delegate specialist work to the subagent named in the handoff.
+4. Leave gate status as `pending`.
+5. Close every task with:
+
+```markdown
+- Completed work:
+- Files modified:
+- Tests executed:
+- Issues encountered:
+- Next recommended action:
+```
+
+Do not delete a project, merge to the main branch, or deploy to production. Do not write secrets into source, tests, or docs.
