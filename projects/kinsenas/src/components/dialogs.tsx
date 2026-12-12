@@ -27,7 +27,7 @@ import { Badge, Button, Checkbox, Dialog, Field, Input, Label, MoneyInput, Selec
 import { useWorkspace } from "@/components/workspace";
 import { normalizeText, payeeSuggestions } from "@/lib/domain/search";
 import { ACCEPTED_FORMATS, detectStatementFormat, type StatementFormat, type StatementParse } from "@/lib/domain/statement-formats";
-import { NEW_OTHER_CATEGORY, OTHER_CATEGORY_NAME, planStatementImport, type PreviewRow, type PreviewStatus, type RowChoice, type TransferLink } from "@/lib/domain/statement-import";
+import { inDateRange, NEW_OTHER_CATEGORY, OTHER_CATEGORY_NAME, planStatementImport, type PreviewRow, type PreviewStatus, type RowChoice, type TransferLink } from "@/lib/domain/statement-import";
 import { cn } from "@/lib/utils";
 
 function choices<T extends { id: string; archived: boolean }>(items: T[], current: string) {
@@ -544,6 +544,9 @@ function ImportDialog() {
   const [expenseCategoryId, setExpenseCategoryId] = useState("");
   const [expenseBucketId, setExpenseBucketId] = useState("");
   const [rowChoices, setRowChoices] = useState<Record<number, RowChoice>>({});
+  /* Optional date range: only rows dated from..to (both included) are imported. Empty means no limit. */
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   /* Each file pick gets a number; a slower, older read that finishes late is ignored. */
@@ -584,8 +587,45 @@ function ImportDialog() {
           expenseCategoryId: resolveOther("expense", expenseCategoryId || null) ?? null,
           expenseBucketId: expenseBucketId || null,
           rows: resolvedRows,
+          from: fromDate || null,
+          to: toDate || null,
         })
       : null;
+  const rangeError = fromDate && toDate && fromDate > toDate ? "The From date is after the To date." : null;
+  const csvRows = parsed?.ok ? parsed.rows.filter((row) => inDateRange(row.date, fromDate, toDate)) : [];
+  const csvOutside = parsed?.ok ? parsed.rows.length - csvRows.length : 0;
+  /* The file's own first and last dates, shown as a hint and used as the date pickers' limits. */
+  const fileDates = (pdf?.step === "ready" ? pdf.parse.rows : parsed?.ok ? parsed.rows : []).map((row) => row.date).sort();
+  const firstDate = fileDates[0] ?? "";
+  const lastDate = fileDates[fileDates.length - 1] ?? "";
+  const dateRangeFields = (
+    <fieldset className="grid gap-3 rounded-2xl bg-surface-muted/60 p-3">
+      <legend className="sr-only">Dates to import</legend>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-semibold tracking-[0.04em] text-muted-foreground uppercase">Dates to import</p>
+        {fromDate || toDate ? (
+          <Button type="button" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { setFromDate(""); setToDate(""); }}>
+            Import all dates
+          </Button>
+        ) : null}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="From" htmlFor="import-from">
+          <Input id="import-from" type="date" value={fromDate} min={firstDate || undefined} max={lastDate || undefined} onChange={(event) => setFromDate(event.target.value)} />
+        </Field>
+        <Field label="To" htmlFor="import-to">
+          <Input id="import-to" type="date" value={toDate} min={firstDate || undefined} max={lastDate || undefined} onChange={(event) => setToDate(event.target.value)} />
+        </Field>
+      </div>
+      {rangeError ? (
+        <p role="alert" className="text-xs font-semibold text-negative">{rangeError}</p>
+      ) : firstDate ? (
+        <p className="text-xs text-muted-foreground">
+          This file runs from {formatDisplayDate(firstDate)} to {formatDisplayDate(lastDate)}. Leave a date empty to keep that end open.
+        </p>
+      ) : null}
+    </fieldset>
+  );
 
   async function openPdf(file: File, pass?: string) {
     const id = ++readId.current;
@@ -705,6 +745,8 @@ function ImportDialog() {
             setPdf(null);
             setPassword("");
             setRowChoices({});
+            setFromDate("");
+            setToDate("");
             if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
               void openPdf(file);
               return;
@@ -742,6 +784,7 @@ function ImportDialog() {
       ) : null}
       {pdf?.step === "ready" && plan ? (
         <div className="grid gap-4">
+          {dateRangeFields}
           {accounts.length === 0 ? (
             <p role="alert" className="rounded-xl bg-negative-soft px-3 py-2 text-sm text-negative">Add an account first. The statement rows go into one of your accounts.</p>
           ) : (
@@ -794,6 +837,7 @@ function ImportDialog() {
             <div className="flex flex-wrap gap-1.5" role="status">
               <Badge tone="positive">{plan.rows.length} ready</Badge>
               {plan.links.length > 0 ? <Badge tone="accent">{plan.links.length} linked {plan.links.length === 1 ? "transfer" : "transfers"}</Badge> : null}
+              {plan.outside > 0 ? <Badge>{plan.outside} outside the dates</Badge> : null}
               {plan.duplicates > 0 ? <Badge>{plan.duplicates} already saved</Badge> : null}
               {plan.missing.income + plan.missing.expense > 0 ? <Badge tone="warning">{plan.missing.income + plan.missing.expense} need a category</Badge> : null}
               {plan.missing.transfer > 0 ? <Badge tone="warning">{plan.missing.transfer} need an account</Badge> : null}
@@ -912,7 +956,7 @@ function ImportDialog() {
             <p className="text-xs text-muted-foreground">{needs > 0 ? `Pick ${needs} more to continue` : plan.links.length > 0 ? `${plan.rows.length} added · ${plan.links.length} linked` : `${plan.rows.length} will be added`}</p>
             <Button
               type="button"
-              disabled={saving || total === 0 || needs > 0}
+              disabled={saving || total === 0 || needs > 0 || Boolean(rangeError)}
               onClick={() => void confirmStatement(plan.rows, plan.links, plan.createOther)}
             >
               {saving ? "Importing…" : `Import ${total} ${total === 1 ? "row" : "rows"}`}
@@ -926,9 +970,18 @@ function ImportDialog() {
           <li>No rows were written.</li>
         </ul>
       ) : null}
-      {parsed?.ok ? <p className="rounded-xl bg-positive-soft px-3 py-2 text-sm text-positive">{parsed.rows.length} rows are ready. Confirm to write them.</p> : null}
+      {parsed?.ok ? dateRangeFields : null}
+      {parsed?.ok && !rangeError ? (
+        <p className={cn("rounded-xl px-3 py-2 text-sm", csvRows.length > 0 ? "bg-positive-soft text-positive" : "bg-surface-muted text-muted-foreground")}>
+          {csvRows.length} {csvRows.length === 1 ? "row is" : "rows are"} ready{csvOutside > 0 ? `, ${csvOutside} outside the dates left out` : ""}. Confirm to write them.
+        </p>
+      ) : null}
       {message && pdf?.step !== "ready" ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
-      {pdf ? null : <Button type="button" disabled={!parsed?.ok} onClick={() => { if (parsed?.ok) void confirm(parsed.rows); }}>Confirm import</Button>}
+      {pdf ? null : (
+        <Button type="button" disabled={!parsed?.ok || csvRows.length === 0 || Boolean(rangeError)} onClick={() => { if (parsed?.ok) void confirm(csvRows); }}>
+          Confirm import
+        </Button>
+      )}
     </Dialog>
   );
 }

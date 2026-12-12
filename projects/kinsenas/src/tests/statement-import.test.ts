@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseCsvImport } from "../lib/domain/csv";
 import { groupLines, rebuildTable, type PdfTextItem } from "../lib/domain/pdf-table";
 import { detectStatementFormat, parseStatementAmount, STATEMENT_FORMATS, type StatementRow } from "../lib/domain/statement-formats";
-import { NEW_OTHER_CATEGORY, planStatementImport } from "../lib/domain/statement-import";
+import { inDateRange, NEW_OTHER_CATEGORY, planStatementImport } from "../lib/domain/statement-import";
 import { saveTransaction } from "../lib/domain/mutate";
 import { emptyWorkspace, type Transaction, type WorkspaceData } from "../lib/domain/types";
 
@@ -594,5 +594,43 @@ describe("transfer pairs across accounts", () => {
     const plan = planStatementImport(base(transactions, extra), [received], choices);
     expect(plan.links).toEqual([]);
     expect(plan.preview[0].pair).toBeNull();
+  });
+});
+
+describe("import date range", () => {
+  const choices = { accountId: "acc-bank", incomeCategoryId: "cat-salary", expenseCategoryId: "cat-misc", expenseBucketId: "b-wants" };
+  const rows: StatementRow[] = [
+    { line: 1, date: "2026-05-01", type: "expense", amount: 10, payee: "Shop A", note: "" },
+    { line: 2, date: "2026-05-10", type: "expense", amount: 20, payee: "Shop B", note: "" },
+    { line: 3, date: "2026-05-20", type: "income", amount: 30, payee: "Client C", note: "" },
+    { line: 4, date: "2026-05-31", type: "expense", amount: 40, payee: "Shop D", note: "" },
+  ];
+  const empty = { ...data, transactions: [] };
+
+  it("includes both ends and counts the rest as outside", () => {
+    const plan = planStatementImport(empty, rows, { ...choices, from: "2026-05-10", to: "2026-05-20" });
+    expect(plan.rows.map((row) => row.payee)).toEqual(["Shop B", "Client C"]);
+    expect(plan.preview).toHaveLength(2);
+    expect(plan.outside).toBe(2);
+  });
+
+  it("treats an empty end as open", () => {
+    expect(planStatementImport(empty, rows, { ...choices, from: "2026-05-20" }).rows.map((row) => row.payee)).toEqual(["Client C", "Shop D"]);
+    expect(planStatementImport(empty, rows, { ...choices, to: "2026-05-01", from: "" }).rows.map((row) => row.payee)).toEqual(["Shop A"]);
+    expect(planStatementImport(empty, rows, choices)).toMatchObject({ outside: 0 });
+  });
+
+  it("leaves rows out before matching, so they never claim an existing transaction", () => {
+    const saved = tx({ id: "saved", date: "2026-05-10", amount: 20, payee: "Shop B" });
+    const plan = planStatementImport({ ...data, transactions: [saved] }, rows, { ...choices, from: "2026-05-11" });
+    expect(plan.duplicates).toBe(0);
+    expect(plan.outside).toBe(2);
+  });
+
+  it("checks dates as text in YYYY-MM-DD order", () => {
+    expect(inDateRange("2026-05-10", "2026-05-10", "2026-05-10")).toBe(true);
+    expect(inDateRange("2026-05-09", "2026-05-10", null)).toBe(false);
+    expect(inDateRange("2026-06-01", null, "2026-05-31")).toBe(false);
+    expect(inDateRange("2026-06-01", "", "")).toBe(true);
   });
 });

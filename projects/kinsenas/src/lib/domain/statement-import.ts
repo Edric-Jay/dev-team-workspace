@@ -54,7 +54,15 @@ export type StatementChoices = {
   expenseCategoryId: string | null;
   expenseBucketId: string | null;
   rows?: Record<number, RowChoice>;
+  /** Only rows dated from `from` to `to` (YYYY-MM-DD, both included) are imported; empty means no limit. */
+  from?: string | null;
+  to?: string | null;
 };
+
+/** True when `date` is within the range; an empty end is open. Dates are YYYY-MM-DD, so text order is date order. */
+export function inDateRange(date: string, from?: string | null, to?: string | null): boolean {
+  return (!from || date >= from) && (!to || date <= to);
+}
 
 export type PreviewStatus = "ready" | "duplicate" | "needs-category" | "needs-account";
 
@@ -84,6 +92,8 @@ export type TransferLink = { transactionId: string; input: TransactionInput };
 export type StatementImportPlan = {
   preview: PreviewRow[];
   rows: ParsedRow[];
+  /** Statement rows left out because they are outside the chosen dates; they are not in `preview`. */
+  outside: number;
   /** Existing transactions the linked rows convert into transfers, written after `rows`. */
   links: TransferLink[];
   duplicates: number;
@@ -220,7 +230,13 @@ export function planStatementImport(data: Data, statement: StatementRow[], choic
   const createOther = { income: false, expense: false };
   const skipped = { status: "duplicate" as const, categoryId: null, bucketId: null, category: null, bucket: null, suggested: false };
 
+  let outside = 0;
   for (const row of statement) {
+    // Left out before any matching, so a row outside the dates never claims an existing transaction.
+    if (!inDateRange(row.date, choices.from, choices.to)) {
+      outside += 1;
+      continue;
+    }
     const key = duplicateKey(row.date, row.amount, row.payee);
     const same = exact.get(key)?.find((id) => !claimed.has(id));
     if (same) {
@@ -344,5 +360,5 @@ export function planStatementImport(data: Data, statement: StatementRow[], choic
     });
   }
 
-  return { preview, rows, links, duplicates, missing, createOther };
+  return { preview, rows, outside, links, duplicates, missing, createOther };
 }
