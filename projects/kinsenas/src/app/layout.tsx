@@ -8,6 +8,9 @@ export const metadata: Metadata = {
     template: "%s · Kinsenas",
   },
   description: "Track income, expenses, limits, and bills by payday period.",
+  applicationName: "Kinsenas",
+  appleWebApp: { capable: true, title: "Kinsenas", statusBarStyle: "default" },
+  icons: { apple: "/icons/apple-touch-icon.png" },
 };
 
 export const viewport: Viewport = {

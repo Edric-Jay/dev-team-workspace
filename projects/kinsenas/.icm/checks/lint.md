@@ -4,7 +4,7 @@ fail: exit code 1
 
 - Command: `npm run lint`
 - Folder: `projects/kinsenas/src`
-- Started: 2026-12-12T06:49:58Z
+- Started: 2026-12-12T08:17:22Z
 - Exit code: 1
 
 ## Output (last 80 lines)
@@ -16,15 +16,15 @@ Effects are intended to synchronize state between React and external systems suc
 
 Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
 
-C:\Users\edric\Documents\GitHub\agency-workspace\dev-team-workspace\projects\kinsenas\src\components\screens.tsx:81:19
-  79 | function useHydrated() {
-  80 |   const [hydrated, setHydrated] = useState(false);
-> 81 |   useEffect(() => setHydrated(true), []);
+C:\Users\edric\Documents\GitHub\agency-workspace\dev-team-workspace\projects\kinsenas\src\components\screens.tsx:82:19
+  80 | function useHydrated() {
+  81 |   const [hydrated, setHydrated] = useState(false);
+> 82 |   useEffect(() => setHydrated(true), []);
      |                   ^^^^^^^^^^^ Avoid calling setState() directly within an effect
-  82 |   return hydrated;
-  83 | }
-  84 |                                                                                                                                                                             react-hooks/set-state-in-effect
-  1152:5   error  Error: Calling setState synchronously within an effect can trigger cascading renders
+  83 |   return hydrated;
+  84 | }
+  85 |                                                                                                                                                                             react-hooks/set-state-in-effect
+  1154:5   error  Error: Calling setState synchronously within an effect can trigger cascading renders
 
 Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
 * Update external systems with the latest state from React.
@@ -32,14 +32,14 @@ Effects are intended to synchronize state between React and external systems suc
 
 Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
 
-C:\Users\edric\Documents\GitHub\agency-workspace\dev-team-workspace\projects\kinsenas\src\components\screens.tsx:1152:5
-  1150 |     const reason = query.get("auth_error") ?? hash.get("error_code") ?? hash.get("error");
-  1151 |     if (!reason) return;
-> 1152 |     setMessage(
+C:\Users\edric\Documents\GitHub\agency-workspace\dev-team-workspace\projects\kinsenas\src\components\screens.tsx:1154:5
+  1152 |     const reason = query.get("auth_error") ?? hash.get("error_code") ?? hash.get("error");
+  1153 |     if (!reason) return;
+> 1154 |     setMessage(
        |     ^^^^^^^^^^ Avoid calling setState() directly within an effect
-  1153 |       /expired|otp/i.test(reason)
-  1154 |         ? "That confirmation link expired. Enter your email and resend it."
-  1155 |         : "That link didn't work. Enter your email and resend it.",  react-hooks/set-state-in-effect
+  1155 |       /expired|otp/i.test(reason)
+  1156 |         ? "That confirmation link expired. Enter your email and resend it."
+  1157 |         : "That link didn't work. Enter your email and resend it.",  react-hooks/set-state-in-effect
 
 C:\Users\edric\Documents\GitHub\agency-workspace\dev-team-workspace\projects\kinsenas\src\components\shell.tsx
   68:19  error  Error: Calling setState synchronously within an effect can trigger cascading renders

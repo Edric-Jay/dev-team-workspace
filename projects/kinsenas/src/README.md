@@ -66,3 +66,33 @@ npm run build
 ```
 
 Do not deploy from this setup until a human provisions Supabase and reviews the release.
+
+## Install as an app (PWA)
+
+The production site is installable: it has a web manifest (`app/manifest.ts`), icons in `public/icons/` and a service worker (`public/sw.js`) that registers only in production builds. Browsers allow installation only over HTTPS or on `localhost`. Chrome and Edge show "Install app" in the address bar, and Settings > Data shows an "Install app" button when the browser offers it. On iPhone, use Share > Add to Home Screen.
+
+The service worker caches the app shell and static files so the app can open offline. It never caches Supabase data: that is on another origin, and the worker ignores it.
+
+Regenerate the icons (web, Android launcher and splash) after changing the design in `scripts/generate-icons.mjs`:
+
+```bash
+npm run icons
+```
+
+## Android app
+
+The Android app is a Capacitor shell (`android/`) around a static export of this site. The export holds the Supabase URL and anon key from `.env.local`, the same public values the web bundle already ships.
+
+You need JDK 21 (`JAVA_HOME`) and the Android SDK (`ANDROID_HOME`, or `sdk.dir` in `android/local.properties`). Android Studio installs both.
+
+```bash
+npm run build:android   # static export into out/, then copy it into android/
+npm run apk             # debug APK at dist/kinsenas-debug.apk
+```
+
+The debug APK is signed with the local debug key. You can sideload it, but it can't go on the Play Store. A Play Store release needs a release keystore, kept out of git.
+
+Limits in the app:
+
+- Sign in with email and password works. The links in sign-up confirmation and password reset emails open in the browser, not the app. Confirm or reset on the web, then sign in in the app.
+- The app always starts on the sign-in screen and moves on from there. Capacitor sends any path without a file extension to `index.html`, so routes are reached by in-app navigation only.

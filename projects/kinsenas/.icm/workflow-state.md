@@ -1,7 +1,7 @@
 ---
 stage: development
-status: features 2 to 8 reported; security gate approved by the user; migrations not applied
-handoff: projects/kinsenas/.icm/handoffs/2026-12-12T090000Z-frontend-developer.md
+status: PWA and Android debug APK reported; APK not tested on a device; migrations not applied
+handoff: projects/kinsenas/.icm/handoffs/2026-12-12T120000Z-frontend-developer.md
 ---
 # Project workflow state - where this project is now
 

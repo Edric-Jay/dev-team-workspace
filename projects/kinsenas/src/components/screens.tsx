@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Archive,
   ArrowLeft,
@@ -35,6 +35,7 @@ import { PeriodControl } from "@/components/period-control";
 import { CategoryBreakdownCard, TakeHomeCard } from "@/components/reports";
 import { BillCalendar } from "@/components/bill-calendar";
 import { BackupActions } from "@/components/backup";
+import { InstallAppButton } from "@/components/pwa";
 import {
   Badge,
   Button,
@@ -935,7 +936,7 @@ function AccountRow({ data, account, today }: { data: WorkspaceData; account: Wo
     <li className="group flex items-center gap-3">
       <IconCircle icon={ACCOUNT_ICONS[account.type]} color={account.archived ? "var(--muted-foreground)" : "var(--accent)"} />
       <div className="flex min-h-14 min-w-0 flex-1 items-center gap-2 border-b border-border group-last:border-b-0">
-        <Link href={`/accounts/${account.id}`} className="grid min-w-0 flex-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <Link href={`/accounts/detail?id=${encodeURIComponent(account.id)}`} className="grid min-w-0 flex-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span className="truncate text-sm font-medium">{account.name}</span>
           <span className="text-xs text-muted-foreground">{account.archived ? "Archived" : ACCOUNT_TYPE_LABELS[account.type]}</span>
         </Link>
@@ -996,7 +997,7 @@ export function AccountsScreen() {
 }
 
 export function AccountDetailScreen() {
-  const params = useParams<{ id: string }>();
+  const accountId = useSearchParams().get("id");
   const workspace = useWorkspace();
   const today = todayISO();
   return (
@@ -1005,7 +1006,7 @@ export function AccountDetailScreen() {
       action={<Button asChild variant="ghost"><Link href="/accounts"><ArrowLeft aria-hidden="true" /> Accounts</Link></Button>}
     >
       {(data) => {
-        const account = data.accounts.find((item) => item.id === params.id);
+        const account = data.accounts.find((item) => item.id === accountId);
         if (!account) return <Card><EmptyState icon={Wallet} text="Account not found" /></Card>;
         const rows = data.transactions.filter((transaction) => transaction.accountId === account.id || transaction.destinationAccountId === account.id);
         const balance = accountBalance(account, data.transactions, today);
@@ -1121,6 +1122,7 @@ export function SettingsScreen() {
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button type="button" variant="outline" onClick={() => workspace.openDialog({ kind: "import" })}><Upload aria-hidden="true" /> Import CSV</Button>
                 <Button type="button" variant="outline" onClick={() => downloadCsv(data, data.transactions)}><Download aria-hidden="true" /> Export CSV</Button>
+                <InstallAppButton />
               </div>
               <BackupActions data={data} />
             </Card>

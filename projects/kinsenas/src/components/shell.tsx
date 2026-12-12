@@ -109,7 +109,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </nav>
       </aside>
       <div className="min-w-0">
-        <header className="sticky top-0 z-30 flex h-14 print:hidden items-center justify-between gap-2 border-b border-border bg-surface px-4 md:hidden">
+        <header className="sticky top-0 z-30 flex h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] print:hidden items-center justify-between gap-2 border-b border-border bg-surface px-4 md:hidden">
           <Brand compact />
           <AccountSheet label={accountLabel} />
         </header>
