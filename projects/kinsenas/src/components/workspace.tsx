@@ -81,7 +81,7 @@ export function authErrorMessage(error: { message: string; status?: number; code
 const PERIOD_KEY = "kinsenas-period";
 
 export type DialogRequest =
-  | { kind: "expense" }
+  | { kind: "expense"; scan?: boolean }
   | { kind: "income" }
   | { kind: "transfer" }
   | { kind: "account" }

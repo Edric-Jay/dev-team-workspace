@@ -1,14 +1,8 @@
-/**
- * Reads screenshots with Tesseract.js on this device. The engine, its worker and the English data are the
- * app's own files under /ocr/ (copied by scripts/copy-ocr-assets.mjs): nothing is fetched from a CDN and the
- * image never leaves the device. Loaded only when a screenshot is picked.
- */
+/** Reads screenshots with Tesseract.js on this device (see worker.ts). Loaded only when a screenshot is picked. */
 import type { Worker } from "tesseract.js";
 import type { ScreenWord } from "@/lib/domain/statement-screenshot";
 import { isGreenText, keepTileWords, tilesFor, type Box } from "./tiles";
-
-/** Must match node_modules/tesseract.js; a test checks it. */
-export const OCR_VERSION = "7.0.0";
+import { createOcrWorker } from "./worker";
 
 export type ReadProgress = { image: number; images: number; tile: number; tiles: number };
 
@@ -37,16 +31,7 @@ const AMOUNT_WORD = /\d[.,]\d{2}$/;
 export async function readScreenshots(files: File[], onProgress?: (progress: ReadProgress) => void): Promise<ReadResult> {
   let worker: Worker | null = null;
   try {
-    const Tesseract = await import("tesseract.js");
-    const base = new URL(`/ocr/${OCR_VERSION}/`, window.location.origin).href;
-    worker = await Tesseract.createWorker("eng", Tesseract.OEM.LSTM_ONLY, {
-      workerPath: `${base}worker.min.js`,
-      corePath: `${base}core`,
-      langPath: `${base}lang`,
-      gzip: false,
-      cacheMethod: "none",
-    });
-    await worker.setParameters({ tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT, preserve_interword_spaces: "1" });
+    worker = await createOcrWorker((psm) => psm.SPARSE_TEXT);
     const reader = worker;
 
     const words: ScreenWord[] = [];

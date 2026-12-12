@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeftRight, CalendarDays, ChevronLeft, ChevronRight, Pin, PinOff, SkipForward, Trash2, Undo2, X } from "lucide-react";
+import { ArrowLeftRight, CalendarDays, Camera, ChevronLeft, ChevronRight, ImageUp, Pin, PinOff, ScanLine, SkipForward, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { addMonths, diffDays, formatDisplayDate, formatISODate, formatMonthYear, isValidISODate, lastDayOfMonth, parseISODate, todayISO } from "@/lib/domain/dates";
 import { parseCsvImport, sampleCsvTemplate, type ParsedRow } from "@/lib/domain/csv";
@@ -23,7 +23,8 @@ import { describeSchedule, finalOccurrence, nextOccurrences, occurrenceInfo, sch
 import { formatMoney, parseMoneyInput, roundMoney } from "@/lib/domain/money";
 import { canSaveTransaction, leftToAssign } from "@/lib/domain/validation";
 import type { TransactionInput } from "@/lib/domain/mutate";
-import { Badge, Button, Checkbox, Dialog, Field, Input, Label, MoneyInput, Select, Switch, TextArea } from "@/components/ui";
+import { Badge, Button, buttonVariants, Checkbox, Dialog, Field, Input, Label, MoneyInput, Select, Switch, TextArea } from "@/components/ui";
+import { matchKnownPayee, readReceipt } from "@/lib/domain/receipt";
 import { useWorkspace } from "@/components/workspace";
 import { normalizeText, payeeSuggestions } from "@/lib/domain/search";
 import { ACCEPTED_FORMATS, detectStatementFormat, type StatementParse } from "@/lib/domain/statement-formats";
@@ -57,8 +58,17 @@ export function DialogHost() {
 }
 
 type TransactionDialogRequest =
-  | { kind: "expense" | "income" | "transfer" }
+  | { kind: "expense"; scan?: boolean }
+  | { kind: "income" | "transfer" }
   | { kind: "transaction"; id: string };
+
+type ReceiptFlags = Partial<Record<"amount" | "date" | "payee", string>>;
+
+/** A receipt photo being read for a new expense. The photo is an object URL, shown here and never uploaded. */
+type ReceiptState =
+  | { step: "reading"; photo: string }
+  | { step: "read"; photo: string; flags: ReceiptFlags }
+  | { step: "error"; photo: string; message: string };
 
 function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
   const workspace = useWorkspace();
@@ -89,6 +99,13 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
   const [touched, setTouched] = useState({ category: Boolean(existing), bucket: Boolean(existing) });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [scanOpen, setScanOpen] = useState(dialog.kind === "expense" && dialog.scan === true);
+  const [receipt, setReceipt] = useState<ReceiptState | null>(null);
+  // A new expense filled from a receipt is reviewed on a summary before it is added.
+  const [confirming, setConfirming] = useState(false);
+  const receiptReadId = useRef(0);
+  const photo = receipt?.photo;
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
   if (!data) return null;
 
   const parsedAmount = parseMoneyInput(amount) ?? 0;
@@ -119,6 +136,57 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
       setSavingsGoalId("");
     }
   }
+  async function scanReceipt(file: File) {
+    const id = ++receiptReadId.current;
+    const photoUrl = URL.createObjectURL(file);
+    setReceipt({ step: "reading", photo: photoUrl });
+    setConfirming(false);
+    setMessage(null);
+    try {
+      const { readReceiptPhoto } = await import("@/lib/ocr/read-receipt");
+      const result = await readReceiptPhoto(file);
+      if (id !== receiptReadId.current) return;
+      if (!result.ok) {
+        setReceipt({ step: "error", photo: photoUrl, message: result.message });
+        return;
+      }
+      const read = readReceipt(result.lines, todayISO());
+      if (!read.total && !read.date && !read.store) {
+        setReceipt({ step: "error", photo: photoUrl, message: "No receipt details could be read. Try a sharper, well-lit photo with the whole receipt in view, or fill in the form." });
+        return;
+      }
+      const flags: ReceiptFlags = {};
+      if (read.total) {
+        setAmount(read.total.value.toFixed(2));
+        if (!read.total.sure) flags.amount = read.total.why;
+      } else flags.amount = "No total was found. Enter the amount.";
+      if (read.date) {
+        setDate(read.date.value);
+        if (!read.date.sure) flags.date = read.date.why;
+      } else flags.date = "No date was found, so today is filled in.";
+      if (read.store) {
+        const known = matchKnownPayee(read.store.value, payeeSuggestions(data!, "expense", "", 500).map((item) => item.payee));
+        changePayee(known ?? read.store.value);
+        if (!known) flags.payee = read.store.why;
+      } else flags.payee = "No store name was found.";
+      setReceipt({ step: "read", photo: photoUrl, flags });
+    } catch {
+      if (id !== receiptReadId.current) return;
+      setReceipt({ step: "error", photo: photoUrl, message: "The receipt reader could not start. Try again." });
+    }
+  }
+
+  function pickReceipt(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (file) void scanReceipt(file);
+  }
+
+  const fromReceipt = receipt?.step === "read" && !existing;
+  const flags = receipt?.step === "read" ? receipt.flags : {};
+  const flag = (key: keyof ReceiptFlags) =>
+    flags[key] ? <p className="text-xs font-semibold text-warning">{flags[key]}</p> : null;
+
   const draftSplits = split
     ? lines.map((line) => ({
         categoryId: line.categoryId || null,
@@ -159,9 +227,70 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
     <Dialog
       open
       onOpenChange={(open) => { if (!open) workspace.closeDialog(); }}
-      title={existing ? "Edit transaction" : type === "income" ? "Add income" : type === "transfer" ? "Transfer money" : "Add expense"}
-      description="Amount, date, and account are required. Payee and note are stored as text."
+      title={existing ? "Edit transaction" : confirming ? "Confirm expense" : type === "income" ? "Add income" : type === "transfer" ? "Transfer money" : fromReceipt ? "Add expense from receipt" : "Add expense"}
+      description={confirming ? "Check these details. Nothing is added until you confirm." : "Amount, date, and account are required. Payee and note are stored as text."}
     >
+      {confirming ? (
+        <ReceiptSummary
+          photo={photo}
+          amount={formatMoney(parsedAmount, currency)}
+          rows={[
+            ["Date", formatDisplayDate(date)],
+            ["Payee", payee.trim() || "None"],
+            ["Account", data.accounts.find((account) => account.id === accountId)?.name ?? "None"],
+            ...(split
+              ? lines.map((line, index): [string, string] => [
+                  `Line ${index + 1}`,
+                  `${data.categories.find((category) => category.id === line.categoryId)?.name ?? "No category"} · ${data.buckets.find((bucket) => bucket.id === line.bucketId)?.name ?? "No bucket"} · ${formatMoney(parseMoneyInput(line.amount) ?? 0, currency)}`,
+                ])
+              : [
+                  ["Category", data.categories.find((category) => category.id === categoryId)?.name ?? "None"] as [string, string],
+                  ["Bucket", data.buckets.find((bucket) => bucket.id === bucketId)?.name ?? "None"] as [string, string],
+                ]),
+            ...(note.trim() ? [["Note", note.trim()] as [string, string]] : []),
+            ...(pin && !split ? [["Saved expense", "Pinned for next time"] as [string, string]] : []),
+          ]}
+        />
+      ) : (
+      <>
+      {!existing && type === "expense" ? (
+        scanOpen || receipt ? (
+          <section aria-label="Scan a receipt" className="grid gap-3 rounded-xl border border-border bg-surface-muted/60 p-3">
+            <div className="flex flex-wrap gap-2">
+              <label className={cn(buttonVariants({ variant: "soft" }), "cursor-pointer focus-within:ring-2 focus-within:ring-ring")}>
+                <Camera aria-hidden="true" /> Take photo
+                <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={pickReceipt} />
+              </label>
+              <label className={cn(buttonVariants({ variant: "outline" }), "cursor-pointer focus-within:ring-2 focus-within:ring-ring")}>
+                <ImageUp aria-hidden="true" /> Upload photo
+                <input type="file" accept="image/*" className="sr-only" onChange={pickReceipt} />
+              </label>
+            </div>
+            {receipt?.step === "reading" ? (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
+                Reading the receipt on this device…
+              </p>
+            ) : null}
+            {receipt?.step === "error" ? <p role="alert" className="rounded-xl bg-negative-soft px-3 py-2 text-sm text-negative">{receipt.message}</p> : null}
+            {receipt?.step === "read" ? (
+              <div className="flex items-start gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element -- a local object URL, not an optimisable image */}
+                <img src={receipt.photo} alt="The scanned receipt" className="h-24 w-[4.5rem] shrink-0 rounded-lg border border-border object-cover" />
+                <p className="text-sm">
+                  Filled in from the receipt. Check the details, choose a category and bucket, then review it before it is added.
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">Read on this device. The photo is not uploaded or kept.</p>
+            )}
+          </section>
+        ) : (
+          <Button type="button" variant="outline" className="justify-self-start" onClick={() => setScanOpen(true)}>
+            <ScanLine aria-hidden="true" /> Scan a receipt
+          </Button>
+        )
+      ) : null}
       <Field label="Type" htmlFor={`${formId}-type`}>
         <Select id={`${formId}-type`} value={type} onChange={(event) => changeType(event.target.value as TxType)}>
           <option value="expense">Expense</option>
@@ -172,9 +301,11 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
       {type === "transfer" && !canTransfer ? <p className="text-sm text-muted-foreground">Transfer money is unavailable until at least two accounts are active.</p> : null}
       <Field label="Amount" htmlFor={`${formId}-amount`}>
         <MoneyInput id={`${formId}-amount`} currency={currency} value={amount} onChange={(event) => setAmount(event.target.value)} />
+        {flag("amount")}
       </Field>
       <Field label="Date" htmlFor={`${formId}-date`}>
         <Input id={`${formId}-date`} type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+        {flag("date")}
       </Field>
       <Field label="Account" htmlFor={`${formId}-account`}>
         <Select id={`${formId}-account`} value={accountId} onChange={(event) => setAccountId(event.target.value)}>
@@ -276,6 +407,7 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
           value={payee}
           onChange={(event) => changePayee(event.target.value)}
         />
+        {flag("payee")}
         {suggestions.length > 0 ? (
           <datalist id={`${formId}-payees`}>
             {suggestions.map((item) => <option key={item.payee} value={item.payee} />)}
@@ -330,10 +462,21 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
           </ul>
         </div>
       ) : null}
-      {check.ok ? null : <ul className="text-sm text-muted-foreground">{check.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>}
+      </>
+      )}
+      {check.ok || confirming ? null : <ul className="text-sm text-muted-foreground">{check.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>}
       {message ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={!check.ok} onClick={() => void save()}>Save</Button>
+        {confirming ? (
+          <>
+            <Button type="button" disabled={!check.ok} onClick={() => void save()}>Confirm and add</Button>
+            <Button type="button" variant="outline" onClick={() => setConfirming(false)}>Back to edit</Button>
+          </>
+        ) : fromReceipt ? (
+          <Button type="button" disabled={!check.ok} onClick={() => setConfirming(true)}>Review before adding</Button>
+        ) : (
+          <Button type="button" disabled={!check.ok} onClick={() => void save()}>Save</Button>
+        )}
         {existing ? <Button type="button" variant="destructive" onClick={() => setConfirmDelete(true)}><Trash2 aria-hidden="true" /> Delete</Button> : null}
       </div>
       {confirmDelete && existing ? (
@@ -343,6 +486,31 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
         </div>
       ) : null}
     </Dialog>
+  );
+}
+
+function ReceiptSummary({ photo, amount, rows }: { photo?: string; amount: string; rows: [string, string][] }) {
+  return (
+    <section aria-label="Expense to add" className="grid gap-4">
+      <div className="flex items-center gap-3">
+        {photo ? (
+          /* eslint-disable-next-line @next/next/no-img-element -- a local object URL, not an optimisable image */
+          <img src={photo} alt="The scanned receipt" className="h-20 w-14 shrink-0 rounded-lg border border-border object-cover" />
+        ) : null}
+        <div className="grid gap-0.5">
+          <p className="text-sm text-muted-foreground">Add this expense?</p>
+          <p className="amount text-2xl font-bold text-negative">−{amount}</p>
+        </div>
+      </div>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-xl border border-border p-3 text-sm">
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="min-w-0 break-words font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

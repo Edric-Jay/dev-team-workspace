@@ -1,7 +1,7 @@
 ---
 stage: development
-status: MariBank app screenshot import (on-device OCR) reported; tests and build pass, lint at the 7-error baseline, APK rebuilt; not committed
-handoff: projects/kinsenas/.icm/handoffs/2026-12-12T150000Z-frontend-developer.md
+status: receipt scanner (on-device OCR, confirm before adding) reported; tests and build pass, lint at the 7-error baseline, APK rebuilt; not committed
+handoff: projects/kinsenas/.icm/handoffs/2026-12-12T160000Z-frontend-developer.md
 ---
 # Project workflow state - where this project is now
 

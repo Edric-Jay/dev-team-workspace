@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { looksLikeMariApp, parseMariAppWords, type ScreenWord } from "../lib/domain/statement-screenshot";
 import { payeesMatch, planStatementImport } from "../lib/domain/statement-import";
 import { isGreenText, keepTileWords, tilesFor } from "../lib/ocr/tiles";
-import { OCR_VERSION } from "../lib/ocr/read-screenshot";
+import { OCR_VERSION } from "../lib/ocr/worker";
 import type { Transaction, WorkspaceData } from "../lib/domain/types";
 
 // Every word below is made up; only the layout follows the MariBank app's transaction list.

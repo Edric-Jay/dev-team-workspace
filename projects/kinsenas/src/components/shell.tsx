@@ -15,6 +15,7 @@ import {
   PieChart,
   Plus,
   Receipt,
+  ScanLine,
   Settings,
   UserRound,
   Wallet,
@@ -45,12 +46,15 @@ const SIDE_NAV: NavItem[] = [
 
 type QuickKind = Extract<DialogRequest["kind"], "expense" | "income" | "transfer" | "limit" | "account">;
 
-const QUICK_ACTIONS: { kind: QuickKind; label: string; icon: LucideIcon }[] = [
-  { kind: "expense", label: "Add expense", icon: ArrowUpRight },
-  { kind: "income", label: "Add income", icon: ArrowDownLeft },
-  { kind: "transfer", label: "Transfer money", icon: ArrowLeftRight },
-  { kind: "limit", label: "Set payday limit", icon: Gauge },
-  { kind: "account", label: "Add account", icon: Landmark },
+type QuickAction = { id: string; kind: QuickKind; label: string; icon: LucideIcon; scan?: boolean };
+
+const QUICK_ACTIONS: QuickAction[] = [
+  { id: "expense", kind: "expense", label: "Add expense", icon: ArrowUpRight },
+  { id: "scan", kind: "expense", label: "Scan receipt", icon: ScanLine, scan: true },
+  { id: "income", kind: "income", label: "Add income", icon: ArrowDownLeft },
+  { id: "transfer", kind: "transfer", label: "Transfer money", icon: ArrowLeftRight },
+  { id: "limit", kind: "limit", label: "Set payday limit", icon: Gauge },
+  { id: "account", kind: "account", label: "Add account", icon: Landmark },
 ];
 
 function isCurrent(pathname: string, href: string) {
@@ -75,9 +79,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
     if (hydrated && workspace.mode === "signed-out") router.replace("/");
   }, [hydrated, router, workspace.mode]);
 
-  function openAction(kind: QuickKind) {
+  function openAction(action: QuickAction) {
     setActionsOpen(false);
-    workspace.openDialog({ kind });
+    workspace.openDialog(action.kind === "expense" ? { kind: "expense", scan: action.scan } : { kind: action.kind });
   }
 
   if (hydrated && workspace.mode === "signed-out") {
@@ -132,7 +136,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               }
             >
               {QUICK_ACTIONS.map((action) => (
-                <MenuItem key={action.kind} icon={action.icon} disabled={action.kind === "transfer" && !canTransfer} onSelect={() => openAction(action.kind)}>
+                <MenuItem key={action.id} icon={action.icon} disabled={action.kind === "transfer" && !canTransfer} onSelect={() => openAction(action)}>
                   <span className="flex min-w-0 flex-col">
                     {action.label}
                     {action.kind === "transfer" && !canTransfer ? <span className="text-xs text-muted-foreground">Needs 2 accounts</span> : null}
@@ -186,7 +190,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </button>
         <Sheet open={actionsOpen} onOpenChange={setActionsOpen} title="Add" returnFocusRef={fabRef}>
           {QUICK_ACTIONS.map((action) => (
-            <SheetRow key={action.kind} icon={action.icon} disabled={action.kind === "transfer" && !canTransfer} onClick={() => openAction(action.kind)}>
+            <SheetRow key={action.id} icon={action.icon} disabled={action.kind === "transfer" && !canTransfer} onClick={() => openAction(action)}>
               {action.label}
               {action.kind === "transfer" && !canTransfer ? <span className="block text-xs font-normal text-muted-foreground">Needs 2 accounts</span> : null}
             </SheetRow>

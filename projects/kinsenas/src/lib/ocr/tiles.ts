@@ -69,3 +69,29 @@ export function isGreenText(pixels: Uint8ClampedArray, width: number, height: nu
   if (ink < 6) return null;
   return green / ink > 0.35;
 }
+
+/**
+ * Turns RGBA pixels grey and stretches their contrast in place, so the darkest 1% become black and the
+ * lightest 1% white. Dim photos of faded thermal paper read far better afterwards.
+ */
+export function stretchContrast(pixels: Uint8ClampedArray): void {
+  const histogram = new Uint32Array(256);
+  const count = pixels.length / 4;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const grey = Math.round(0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]);
+    pixels[i] = grey;
+    histogram[grey] += 1;
+  }
+  const cut = count * 0.01;
+  let low = 0;
+  for (let sum = 0; low < 255 && sum + histogram[low] <= cut; low += 1) sum += histogram[low];
+  let high = 255;
+  for (let sum = 0; high > 0 && sum + histogram[high] <= cut; high -= 1) sum += histogram[high];
+  const range = Math.max(1, high - low);
+  for (let i = 0; i < pixels.length; i += 4) {
+    const value = Math.min(255, Math.max(0, ((pixels[i] - low) * 255) / range));
+    pixels[i] = value;
+    pixels[i + 1] = value;
+    pixels[i + 2] = value;
+  }
+}
