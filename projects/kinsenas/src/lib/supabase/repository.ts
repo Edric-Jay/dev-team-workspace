@@ -163,12 +163,13 @@ export async function loadWorkspace(supabase: SupabaseClient): Promise<Workspace
       accountId: row.account_id ? asString(row.account_id) : null,
       categoryId: row.category_id ? asString(row.category_id) : null,
       bucketId: row.bucket_id ? asString(row.bucket_id) : null,
+      principal: row.principal === null || row.principal === undefined ? null : asNumber(row.principal),
     })),
     billPayments: ((payments.data ?? []) as Row[]).map((row) => ({
       id: asString(row.id),
       billId: asString(row.bill_id),
       occurrenceDate: asString(row.occurrence_date),
-      status: (row.status === "skipped" ? "skipped" : "paid") as BillPaymentStatus,
+      status: (row.status === "skipped" || row.status === "settled" ? row.status : "paid") as BillPaymentStatus,
       transactionId: row.transaction_id ? asString(row.transaction_id) : null,
       periodStart: row.period_start ? asString(row.period_start) : null,
     })),
@@ -392,6 +393,7 @@ export async function saveBillRemote(supabase: SupabaseClient, input: BillInput)
     account_id: input.accountId || null,
     category_id: input.categoryId || null,
     bucket_id: input.bucketId || null,
+    principal: input.principal ? moneyString(input.principal) : null,
   };
   if (input.id) throwIf((await supabase.from("bills").update(row).eq("id", input.id).eq("user_id", userId)).error);
   else throwIf((await supabase.from("bills").insert({ ...row, user_id: userId })).error);
@@ -440,6 +442,14 @@ export async function payBillRemote(
 }
 
 export async function skipBillOccurrenceRemote(supabase: SupabaseClient, input: { billId: string; occurrenceDate: string }) {
+  await closeOccurrenceRemote(supabase, input, "skipped");
+}
+
+export async function settleBillOccurrenceRemote(supabase: SupabaseClient, input: { billId: string; occurrenceDate: string }) {
+  await closeOccurrenceRemote(supabase, input, "settled");
+}
+
+async function closeOccurrenceRemote(supabase: SupabaseClient, input: { billId: string; occurrenceDate: string }, status: "skipped" | "settled") {
   const userId = await requireUserId(supabase);
   throwIf(
     (
@@ -447,7 +457,7 @@ export async function skipBillOccurrenceRemote(supabase: SupabaseClient, input: 
         user_id: userId,
         bill_id: input.billId,
         occurrence_date: input.occurrenceDate,
-        status: "skipped",
+        status,
         transaction_id: null,
         period_start: null,
       })
@@ -484,4 +494,84 @@ export async function importRowsRemote(supabase: SupabaseClient, data: Workspace
     splits: [],
   }));
   throwIf((await supabase.rpc("import_ledger_entries", { rows: payload })).error);
+}
+
+/** Sends a planned restore (fresh ids, see planRestore) to the restore_backup function, which writes it in one transaction. */
+export async function restoreBackupRemote(supabase: SupabaseClient, inserts: WorkspaceData) {
+  const money = (value: number) => moneyString(value);
+  const payload = {
+    currency: inserts.currency,
+    paydays: inserts.paydays,
+    accounts: inserts.accounts.map((row) => ({ id: row.id, name: row.name, type: row.type, opening_balance: money(row.openingBalance), archived: row.archived })),
+    categories: inserts.categories.map((row) => ({ id: row.id, name: row.name, kind: row.kind, archived: row.archived })),
+    buckets: inserts.buckets.map((row) => ({ id: row.id, name: row.name, archived: row.archived })),
+    savings_goals: inserts.goals.map((row) => ({
+      id: row.id,
+      name: row.name,
+      target_amount: money(row.targetAmount),
+      saved_amount: money(row.savedAmount),
+      target_date: row.targetDate,
+    })),
+    bucket_period_settings: inserts.bucketSettings.map((row) => ({
+      id: row.id,
+      bucket_id: row.bucketId,
+      period_start: row.periodStart,
+      limit_amount: money(row.limitAmount),
+      rollover_enabled: row.rolloverEnabled,
+    })),
+    transactions: inserts.transactions.map((row) => ({
+      id: row.id,
+      type: row.type,
+      amount: money(row.amount),
+      txn_date: row.date,
+      account_id: row.accountId,
+      destination_account_id: row.destinationAccountId,
+      category_id: row.categoryId,
+      bucket_id: row.bucketId,
+      payee: row.payee,
+      note: row.note,
+      savings_goal_id: row.savingsGoalId,
+      payday_salary: row.paydaySalary,
+      created_at: row.createdAt || null,
+    })),
+    transaction_splits: inserts.splits.map((row) => ({
+      id: row.id,
+      transaction_id: row.transactionId,
+      category_id: row.categoryId,
+      bucket_id: row.bucketId,
+      amount: money(row.amount),
+    })),
+    saved_expenses: inserts.savedExpenses.map((row) => ({
+      id: row.id,
+      amount: money(row.amount),
+      account_id: row.accountId,
+      category_id: row.categoryId,
+      bucket_id: row.bucketId,
+      payee: row.payee,
+    })),
+    bills: inserts.bills.map((row) => ({
+      id: row.id,
+      name: row.name,
+      expected_amount: money(row.expectedAmount),
+      first_due_date: row.firstDueDate,
+      interval_unit: row.unit,
+      interval_count: row.every,
+      end_after: row.endAfter,
+      end_date: row.endDate,
+      account_id: row.accountId,
+      category_id: row.categoryId,
+      bucket_id: row.bucketId,
+      principal: row.principal === null ? null : money(row.principal),
+    })),
+    bill_payments: inserts.billPayments.map((row) => ({
+      id: row.id,
+      bill_id: row.billId,
+      occurrence_date: row.occurrenceDate,
+      status: row.status,
+      transaction_id: row.transactionId,
+      period_start: row.periodStart,
+    })),
+    payday_plans: inserts.plans.map((row) => ({ period_start: row.periodStart, planned_take_home: money(row.plannedTakeHome) })),
+  };
+  throwIf((await supabase.rpc("restore_backup", { payload })).error);
 }

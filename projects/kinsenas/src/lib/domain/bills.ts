@@ -1,5 +1,6 @@
-import { addDays, addMonths, clampDay, diffDays, formatDisplayDate, isValidISODate, parseISODate } from "./dates";
-import { BILL_MAX_EVERY, BILL_MAX_PAYMENTS, BILL_UNIT_LABELS, type Bill, type BillPayment, type BillSchedule } from "./types";
+import { addDays, addMonths, clampDay, diffDays, formatDisplayDate, formatISODate, isValidISODate, lastDayOfMonth, parseISODate } from "./dates";
+import { roundMoney } from "./money";
+import { BILL_MAX_EVERY, BILL_MAX_PAYMENTS, BILL_UNIT_LABELS, type Bill, type BillPayment, type BillSchedule, type WorkspaceData } from "./types";
 
 /** The due date of occurrence `index` (0 = the first due date). Monthly and yearly days clamp to short months. */
 function dueAt(bill: BillSchedule, index: number): string {
@@ -101,25 +102,106 @@ export function scheduleError(bill: BillSchedule): string | null {
   return null;
 }
 
-function handled(bill: Bill, payments: BillPayment[]): Set<string> {
-  return new Set(payments.filter((payment) => payment.billId === bill.id).map((payment) => payment.occurrenceDate));
+/** What the bill helpers read: the payment marks, and the transactions whose amounts pay them. */
+export type BillLedger = Pick<WorkspaceData, "billPayments" | "transactions">;
+
+export type OccurrenceState = "unpaid" | "partly" | "paid" | "skipped";
+
+export type OccurrenceInfo = {
+  state: OccurrenceState;
+  /** Sum of the linked expenses. */
+  paid: number;
+  expected: number;
+  /** True when a "Mark as fully paid" row closed the due date below the expected amount. */
+  settled: boolean;
+  rows: BillPayment[];
+};
+
+/**
+ * A due date is skipped when a skip row exists; paid when a settled row exists or the linked expenses add up to the
+ * expected amount; partly paid when they add up to less; otherwise unpaid.
+ */
+export function occurrenceInfo(bill: Bill, date: string, ledger: BillLedger): OccurrenceInfo {
+  const rows = ledger.billPayments.filter((payment) => payment.billId === bill.id && payment.occurrenceDate === date);
+  const amounts = new Map(ledger.transactions.map((transaction) => [transaction.id, transaction.amount]));
+  const paid = roundMoney(
+    rows
+      .filter((row) => row.status === "paid" && row.transactionId)
+      .reduce((sum, row) => sum + (amounts.get(row.transactionId!) ?? 0), 0),
+  );
+  const settled = rows.some((row) => row.status === "settled");
+  let state: OccurrenceState = "unpaid";
+  if (rows.some((row) => row.status === "skipped")) state = "skipped";
+  else if (settled || (paid > 0 && paid >= bill.expectedAmount)) state = "paid";
+  else if (paid > 0) state = "partly";
+  return { state, paid, expected: bill.expectedAmount, settled, rows };
 }
 
-/** Past due dates with no payment and no skip. */
-export function unpaidOverdue(bill: Bill, payments: BillPayment[], today: string): string[] {
-  const done = handled(bill, payments);
-  return occurrenceDates(bill, bill.firstDueDate, addDays(today, -1)).filter((date) => !done.has(date));
+/** Due dates that need no more money: paid, settled or skipped. A debt that is paid off closes every date. */
+function closedDates(bill: Bill, ledger: BillLedger): Set<string> {
+  const dates = new Set(ledger.billPayments.filter((payment) => payment.billId === bill.id).map((payment) => payment.occurrenceDate));
+  const closed = new Set<string>();
+  for (const date of dates) {
+    const { state } = occurrenceInfo(bill, date, ledger);
+    if (state === "paid" || state === "skipped") closed.add(date);
+  }
+  return closed;
 }
 
-export function dueWithin30Days(bill: Bill, payments: BillPayment[], today: string): string[] {
-  const done = handled(bill, payments);
-  return occurrenceDates(bill, today, addDays(today, 30)).filter((date) => !done.has(date));
+function openFilter(bill: Bill, ledger: BillLedger): (date: string) => boolean {
+  if (isPaidOff(bill, ledger)) return () => false;
+  const closed = closedDates(bill, ledger);
+  return (date) => !closed.has(date);
 }
 
-/** The next due date on or after today that has no payment and no skip, or null when the bill has ended. */
-export function nextUnpaid(bill: Bill, payments: BillPayment[], today: string): string | null {
-  const done = handled(bill, payments);
-  return nextOccurrences(bill, today, 60).find((date) => !done.has(date)) ?? null;
+/** Past due dates that are unpaid or partly paid. */
+export function unpaidOverdue(bill: Bill, ledger: BillLedger, today: string): string[] {
+  return occurrenceDates(bill, bill.firstDueDate, addDays(today, -1)).filter(openFilter(bill, ledger));
+}
+
+export function dueWithin30Days(bill: Bill, ledger: BillLedger, today: string): string[] {
+  return occurrenceDates(bill, today, addDays(today, 30)).filter(openFilter(bill, ledger));
+}
+
+/** The next due date on or after today that still needs money, or null when the bill has ended or is paid off. */
+export function nextUnpaid(bill: Bill, ledger: BillLedger, today: string): string | null {
+  return nextOccurrences(bill, today, 60).find(openFilter(bill, ledger)) ?? null;
+}
+
+export type DebtStatus = {
+  principal: number;
+  /** Linked paid expenses; skipped and settled dates add nothing. */
+  paid: number;
+  remaining: number;
+  /** 0 to 1. */
+  progress: number;
+  /** Payments left at the expected amount, rounded up. */
+  paymentsLeft: number;
+  paidOff: boolean;
+};
+
+/** Balance of a bill in debt mode, or null for an ordinary bill. */
+export function debtStatus(bill: Bill, ledger: BillLedger): DebtStatus | null {
+  if (bill.principal === null || bill.principal === undefined) return null;
+  const linked = new Set(
+    ledger.billPayments.filter((payment) => payment.billId === bill.id && payment.status === "paid").map((payment) => payment.transactionId),
+  );
+  const paid = roundMoney(
+    ledger.transactions.filter((transaction) => linked.has(transaction.id)).reduce((sum, transaction) => sum + transaction.amount, 0),
+  );
+  const remaining = roundMoney(Math.max(0, bill.principal - paid));
+  return {
+    principal: bill.principal,
+    paid,
+    remaining,
+    progress: Math.min(1, paid / bill.principal),
+    paymentsLeft: remaining === 0 ? 0 : Math.ceil(remaining / bill.expectedAmount - 1e-9),
+    paidOff: remaining === 0,
+  };
+}
+
+export function isPaidOff(bill: Bill, ledger: BillLedger): boolean {
+  return debtStatus(bill, ledger)?.paidOff ?? false;
 }
 
 /** "Monthly", "Every 2 weeks", "One time" and similar: the cadence alone, for compact rows. */
@@ -140,9 +222,54 @@ export function totalPayments(bill: BillSchedule): number | null {
   return null;
 }
 
-/** "3/9 paid" for a bill that ends, "3 paid" for one that repeats with no end. Skipped due dates do not count. */
-export function paymentProgress(bill: Bill, payments: BillPayment[]): string {
-  const paid = payments.filter((payment) => payment.billId === bill.id && payment.status === "paid").length;
+/** "3/9 paid" for a bill that ends, "3 paid" for one that repeats with no end. Only fully paid due dates count. */
+export function paymentProgress(bill: Bill, ledger: BillLedger): string {
+  const dates = new Set(ledger.billPayments.filter((payment) => payment.billId === bill.id).map((payment) => payment.occurrenceDate));
+  let paid = 0;
+  for (const date of dates) if (occurrenceInfo(bill, date, ledger).state === "paid") paid += 1;
   const total = totalPayments(bill);
   return total === null ? `${paid} paid` : `${paid}/${total} paid`;
+}
+
+export type CalendarState = "paid" | "partly" | "skipped" | "overdue" | "upcoming";
+export type CalendarItem = { bill: Bill; date: string; state: CalendarState; paid: number };
+export type CalendarDay = { date: string; items: CalendarItem[] };
+
+/**
+ * Every day of a month with its bill due dates and their state. A paid-off debt keeps its paid and skipped
+ * dates but shows no open ones.
+ */
+export function billCalendar(data: Pick<WorkspaceData, "bills" | "billPayments" | "transactions">, year: number, month: number, today: string): CalendarDay[] {
+  const first = formatISODate(year, month, 1);
+  const last = formatISODate(year, month, lastDayOfMonth(year, month));
+  const byDate = new Map<string, CalendarItem[]>();
+  for (const bill of data.bills) {
+    const paidOff = isPaidOff(bill, data);
+    for (const date of occurrenceDates(bill, first, last)) {
+      const info = occurrenceInfo(bill, date, data);
+      let state: CalendarState;
+      if (info.state === "paid" || info.state === "skipped" || info.state === "partly") state = info.state;
+      else state = date < today ? "overdue" : "upcoming";
+      if (paidOff && (state === "overdue" || state === "upcoming" || state === "partly")) continue;
+      const items = byDate.get(date) ?? [];
+      items.push({ bill, date, state, paid: info.paid });
+      byDate.set(date, items);
+    }
+  }
+  const days: CalendarDay[] = [];
+  for (let day = 1; day <= lastDayOfMonth(year, month); day += 1) {
+    const date = formatISODate(year, month, day);
+    days.push({ date, items: (byDate.get(date) ?? []).sort((a, b) => a.bill.name.localeCompare(b.bill.name)) });
+  }
+  return days;
+}
+
+/** Due dates that still need money and are overdue or due within the next 3 days. */
+export function dueSoonCount(data: Pick<WorkspaceData, "bills" | "billPayments" | "transactions">, today: string): number {
+  let count = 0;
+  for (const bill of data.bills) {
+    count += unpaidOverdue(bill, data, today).length;
+    count += dueWithin30Days(bill, data, today).filter((date) => date <= addDays(today, 3)).length;
+  }
+  return count;
 }

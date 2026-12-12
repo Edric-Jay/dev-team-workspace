@@ -1,5 +1,6 @@
 "use client";
 
+import { planRestore, type Backup } from "@/lib/domain/backup";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isValidISODate, todayISO } from "@/lib/domain/dates";
@@ -24,6 +25,7 @@ import {
   saveMonthPaydays as saveMonthPaydaysLocal,
   saveTransaction as saveTransactionLocal,
   setCurrency as setCurrencyLocal,
+  settleBillOccurrence as settleBillOccurrenceLocal,
   skipBillOccurrence as skipBillOccurrenceLocal,
   type BillInput,
   type TransactionInput,
@@ -53,6 +55,8 @@ import {
   saveMonthPaydaysRemote,
   saveTransactionRemote,
   setCurrencyRemote,
+  restoreBackupRemote,
+  settleBillOccurrenceRemote,
   skipBillOccurrenceRemote,
 } from "@/lib/supabase/repository";
 
@@ -147,7 +151,9 @@ type WorkspaceValue = {
   linkBillPayment: (input: { billId: string; occurrenceDate: string; transactionId: string; periodStart: string }) => Promise<ActionResult>;
   payBill: (input: { billId: string; occurrenceDate: string; periodStart: string; expense: TransactionInput }) => Promise<ActionResult>;
   skipBillOccurrence: (input: { billId: string; occurrenceDate: string }) => Promise<ActionResult>;
+  settleBillOccurrence: (input: { billId: string; occurrenceDate: string }) => Promise<ActionResult>;
   removeBillPayment: (id: string) => Promise<ActionResult>;
+  restoreBackup: (backup: Backup) => Promise<ActionResult>;
   importRows: (rows: ParsedRow[]) => Promise<ActionResult>;
 };
 
@@ -442,7 +448,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       payBill: (input) => commit((current) => payBillLocal(current, input), async () => { await payBillRemote(supabase(), input); }),
       skipBillOccurrence: (input) =>
         commit((current) => skipBillOccurrenceLocal(current, input), async () => skipBillOccurrenceRemote(supabase(), input)),
+      settleBillOccurrence: (input) =>
+        commit((current) => settleBillOccurrenceLocal(current, input), async () => settleBillOccurrenceRemote(supabase(), input)),
       removeBillPayment: (id) => commit((current) => removeBillPaymentLocal(current, id), async () => removeBillPaymentRemote(supabase(), id)),
+      restoreBackup: (backup) =>
+        commit(
+          (current) => {
+            const plan = planRestore(current, backup, () => crypto.randomUUID());
+            return plan.ok ? { ok: true, data: plan.data } : { ok: false, error: plan.error, data: current };
+          },
+          async () => {
+            const plan = planRestore(dataRef.current!, backup, () => crypto.randomUUID());
+            if (!plan.ok) throw new Error(plan.error);
+            await restoreBackupRemote(supabase(), plan.inserts);
+          },
+        ),
       importRows: (rows) => commit((current) => importParsedRows(current, rows), async () => importRowsRemote(supabase(), dataRef.current!, rows)),
     };
   }, [bootError, commit, data, dialog, email, error, mode, period, reloadUser, router]);

@@ -1,7 +1,7 @@
 ---
 stage: development
-status: bug fixes and features reported; migration not yet applied
-handoff: projects/kinsenas/.icm/handoffs/2026-12-12T060000Z-frontend-developer.md
+status: features 2 to 8 reported; security gate approved by the user; migrations not applied
+handoff: projects/kinsenas/.icm/handoffs/2026-12-12T090000Z-frontend-developer.md
 ---
 # Project workflow state - where this project is now
 

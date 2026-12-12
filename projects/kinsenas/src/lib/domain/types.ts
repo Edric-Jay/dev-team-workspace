@@ -43,7 +43,7 @@ export type AccountType = (typeof ACCOUNT_TYPES)[number];
 export type TxType = "income" | "expense" | "transfer";
 export type CategoryKind = "income" | "expense";
 export type BillUnit = "once" | "week" | "month" | "year";
-export type BillPaymentStatus = "paid" | "skipped";
+export type BillPaymentStatus = "paid" | "skipped" | "settled";
 
 export const BILL_UNIT_LABELS: Record<Exclude<BillUnit, "once">, { one: string; many: string }> = {
   week: { one: "week", many: "weeks" },
@@ -134,9 +134,14 @@ export type Bill = BillSchedule & {
   accountId: string | null;
   categoryId: string | null;
   bucketId: string | null;
+  /** Set for a debt or installment: the amount owed. The balance is the principal minus linked paid expenses. */
+  principal: number | null;
 };
 
-/** A paid occurrence links one expense; a skipped occurrence has no expense and no period. */
+/**
+ * A "paid" row links one expense; a due date can have several. A "skipped" row (not owed) and a "settled" row
+ * (closed below the expected amount) have no expense and no period.
+ */
 export type BillPayment = {
   id: string;
   billId: string;

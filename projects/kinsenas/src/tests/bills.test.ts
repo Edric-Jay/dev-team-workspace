@@ -13,7 +13,14 @@ import {
   totalPayments,
   unpaidOverdue,
 } from "../lib/domain/bills";
-import type { Bill, BillSchedule } from "../lib/domain/types";
+import type { Bill, BillPayment, BillSchedule, Transaction } from "../lib/domain/types";
+
+/** Payment marks plus one expense per linked transaction id, each for `amount`. */
+function ledger(payments: BillPayment[], amount = 100) {
+  const ids = payments.map((payment) => payment.transactionId).filter((value): value is string => Boolean(value));
+  const transactions = ids.map((id) => ({ id, type: "expense", amount }) as Transaction);
+  return { billPayments: payments, transactions };
+}
 
 function schedule(overrides: Partial<BillSchedule>): BillSchedule {
   return { firstDueDate: "2026-01-31", unit: "month", every: 1, endAfter: null, endDate: null, ...overrides };
@@ -27,6 +34,7 @@ function bill(overrides: Partial<Bill>): Bill {
     accountId: null,
     categoryId: null,
     bucketId: null,
+    principal: null,
     ...schedule({}),
     ...overrides,
   };
@@ -99,10 +107,10 @@ describe("bill dates", () => {
       { id: "p1", billId: "bill", occurrenceDate: "2026-01-10", status: "paid" as const, transactionId: "tx", periodStart: "2026-01-02" },
       { id: "p2", billId: "bill", occurrenceDate: "2026-02-10", status: "skipped" as const, transactionId: null, periodStart: null },
     ];
-    expect(unpaidOverdue(rent, payments, "2026-04-01")).toEqual(["2026-03-10"]);
-    expect(dueWithin30Days(rent, payments, "2026-04-01")).toEqual(["2026-04-10"]);
-    expect(nextUnpaid(rent, payments, "2026-01-01")).toBe("2026-03-10");
-    expect(nextUnpaid(bill({ firstDueDate: "2026-01-10", endAfter: 1 }), payments, "2026-01-01")).toBeNull();
+    expect(unpaidOverdue(rent, ledger(payments), "2026-04-01")).toEqual(["2026-03-10"]);
+    expect(dueWithin30Days(rent, ledger(payments), "2026-04-01")).toEqual(["2026-04-10"]);
+    expect(nextUnpaid(rent, ledger(payments), "2026-01-01")).toBe("2026-03-10");
+    expect(nextUnpaid(bill({ firstDueDate: "2026-01-10", endAfter: 1 }), ledger(payments), "2026-01-01")).toBeNull();
   });
 
   it("labels the cadence and counts paid against total payments", () => {
@@ -123,7 +131,7 @@ describe("bill dates", () => {
       { id: "p3", billId: "bill", occurrenceDate: "2026-03-31", status: "skipped" as const, transactionId: null, periodStart: null },
       { id: "p4", billId: "other", occurrenceDate: "2026-01-31", status: "paid" as const, transactionId: "t3", periodStart: "2026-01-02" },
     ];
-    expect(paymentProgress(bill({ endAfter: 9 }), payments)).toBe("2/9 paid");
-    expect(paymentProgress(bill({}), payments)).toBe("2 paid");
+    expect(paymentProgress(bill({ endAfter: 9 }), ledger(payments))).toBe("2/9 paid");
+    expect(paymentProgress(bill({}), ledger(payments))).toBe("2 paid");
   });
 });

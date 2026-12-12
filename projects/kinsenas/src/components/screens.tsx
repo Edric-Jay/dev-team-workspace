@@ -32,6 +32,9 @@ import { useEffect, useState } from "react";
 import { ScheduleForm } from "@/components/dialogs";
 import { BucketMeter, ForecastStatus } from "@/components/finance";
 import { PeriodControl } from "@/components/period-control";
+import { CategoryBreakdownCard, TakeHomeCard } from "@/components/reports";
+import { BillCalendar } from "@/components/bill-calendar";
+import { BackupActions } from "@/components/backup";
 import {
   Badge,
   Button,
@@ -51,7 +54,7 @@ import {
 import { useWorkspace } from "@/components/workspace";
 import { figuresForBucket } from "@/lib/domain/budget";
 import { paydayWorkspaceState } from "@/lib/domain/periods";
-import { dueWithin30Days, frequencyLabel, nextUnpaid, paymentProgress, unpaidOverdue } from "@/lib/domain/bills";
+import { debtStatus, dueWithin30Days, frequencyLabel, nextUnpaid, occurrenceInfo, paymentProgress, unpaidOverdue } from "@/lib/domain/bills";
 import { CSV_HEADER, toCsv, type ParsedRow } from "@/lib/domain/csv";
 import { addDays, formatDisplayDate, formatMonthYear, parseISODate, todayISO } from "@/lib/domain/dates";
 import { accountBalance, accountSignedAmount, filterTransactions, groupByDay, periodCashFlow, type LedgerFilters } from "@/lib/domain/ledger";
@@ -79,7 +82,7 @@ function useHydrated() {
   return hydrated;
 }
 
-function PageGate({
+export function PageGate({
   title,
   action,
   showPeriod = false,
@@ -325,7 +328,10 @@ export function OverviewScreen() {
               <StatTile label="Net cash flow" value={formatMoney(flow.net, data.currency, flow.net === 0 ? "auto" : "always")} tone={flow.net < 0 ? "text-negative" : flow.net > 0 ? "text-positive" : undefined} />
             </div>
             <div className="grid min-w-0 gap-4 lg:grid-cols-2 lg:items-start">
-              <PaydayForecastCard data={data} forecast={forecast} />
+              <div className="grid min-w-0 gap-4">
+                <PaydayForecastCard data={data} forecast={forecast} />
+                <TakeHomeCard data={data} period={period} titleId="overview-take-home" />
+              </div>
               <div className="grid min-w-0 gap-4">
                 {otherBuckets.length > 0 ? (
                   <Card aria-labelledby="other-budgets-title">
@@ -482,7 +488,7 @@ export function TransactionsScreen() {
               <div className="flex min-w-0 gap-2">
                 <div className="relative min-w-0 flex-1">
                   <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input id="ledger-search" aria-label="Search payee and note" placeholder="Search" className="pl-9" value={filters.query} onChange={(event) => update("q", event.target.value)} />
+                  <Input id="ledger-search" aria-label="Search payee, note, category or amount" placeholder="Search payee, category or amount" className="pl-9" value={filters.query} onChange={(event) => update("q", event.target.value)} />
                 </div>
                 <Button
                   type="button"
@@ -657,6 +663,7 @@ export function BudgetsScreen() {
               ) : (
                 active.map((bucket) => <BucketCard key={`${bucket.id}-${period.start}`} data={data} bucketId={bucket.id} />)
               )}
+              <CategoryBreakdownCard data={data} period={period} />
             </section>
             <PlanForm key={period.start} />
           </div>
@@ -754,6 +761,7 @@ function PlanForm() {
 export function PlannerScreen() {
   const workspace = useWorkspace();
   const today = todayISO();
+  const [view, setView] = useState<"list" | "calendar">("list");
   return (
     <PageGate
       title="Planner"
@@ -761,20 +769,32 @@ export function PlannerScreen() {
       action={<HeaderAction icon={Plus} label="Add bill" onClick={() => workspace.openDialog({ kind: "bill" })} />}
     >
       {(data) => {
-        const upcoming = data.bills.flatMap((bill) => dueWithin30Days(bill, data.billPayments, today).map((date) => ({ bill, date, overdue: false })));
-        const overdue = data.bills.flatMap((bill) => unpaidOverdue(bill, data.billPayments, today).map((date) => ({ bill, date, overdue: true })));
+        const upcoming = data.bills.flatMap((bill) => dueWithin30Days(bill, data, today).map((date) => ({ bill, date, overdue: false })));
+        const overdue = data.bills.flatMap((bill) => unpaidOverdue(bill, data, today).map((date) => ({ bill, date, overdue: true })));
         const bills = [...overdue, ...upcoming];
         return (
           <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
             <div className="grid min-w-0 gap-4">
               <Card aria-labelledby="bills-title">
-                <SectionTitle id="bills-title">Bills</SectionTitle>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <SectionTitle id="bills-title">Bills</SectionTitle>
+                  <div role="group" aria-label="Bills view" className="inline-flex rounded-xl bg-surface-muted p-1">
+                    {(["list", "calendar"] as const).map((value) => (
+                      <Button key={value} type="button" size="sm" variant={view === value ? "default" : "ghost"} aria-pressed={view === value} onClick={() => setView(value)}>
+                        {value === "list" ? "List" : "Calendar"}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+                {view === "calendar" ? <BillCalendar data={data} today={today} /> : <>
                 <p className="amount mt-0.5 text-xs text-muted-foreground">Due {formatDisplayDate(today)} – {formatDisplayDate(addDays(today, 30))}</p>
                 {bills.length === 0 ? (
                   <EmptyState icon={CalendarClock} text="No bills due" action={<Button type="button" onClick={() => workspace.openDialog({ kind: "bill" })}><Plus aria-hidden="true" /> Add bill</Button>} />
                 ) : (
                   <ul className="mt-2">
-                    {bills.map(({ bill, date, overdue: late }) => (
+                    {bills.map(({ bill, date, overdue: late }) => {
+                      const info = occurrenceInfo(bill, date, data);
+                      return (
                       <li key={`${bill.id}-${late ? "over" : "due"}-${date}`} className="group flex items-center gap-3">
                         <IconCircle icon={CalendarDays} color={late ? "var(--negative)" : "var(--accent)"} />
                         <div className="flex min-h-14 min-w-0 flex-1 items-center gap-2 border-b border-border group-last:border-b-0">
@@ -782,10 +802,13 @@ export function PlannerScreen() {
                             <span className="flex min-w-0 items-center gap-2">
                               <span className="truncate text-sm font-medium">{bill.name}</span>
                               {late ? <Badge tone="negative">Overdue</Badge> : null}
+                              {info.state === "partly" ? <Badge tone="warning">Partly paid</Badge> : null}
                             </span>
-                            <span className="text-xs text-muted-foreground">{frequencyLabel(bill)} · {paymentProgress(bill, data.billPayments)} · Due {formatDisplayDate(date)}</span>
+                            <span className="text-xs text-muted-foreground">{frequencyLabel(bill)} · {paymentProgress(bill, data)} · Due {formatDisplayDate(date)}</span>
                           </div>
-                          <span className="amount text-sm font-medium">{formatMoney(bill.expectedAmount, data.currency)}</span>
+                          <span className="amount text-right text-sm font-medium">
+                            {info.state === "partly" ? `${formatMoney(info.paid, data.currency)} of ${formatMoney(info.expected, data.currency)} paid` : formatMoney(bill.expectedAmount, data.currency)}
+                          </span>
                           <Button
                             type="button"
                             variant="ghost"
@@ -798,24 +821,40 @@ export function PlannerScreen() {
                           </Button>
                         </div>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 )}
+                </>}
               </Card>
               {data.bills.length > 0 ? (
                 <Card aria-labelledby="all-bills-title">
                   <SectionTitle id="all-bills-title">All bills</SectionTitle>
                   <ul className="mt-2">
                     {[...data.bills].sort((a, b) => a.name.localeCompare(b.name)).map((bill) => {
-                      const next = nextUnpaid(bill, data.billPayments, today);
+                      const next = nextUnpaid(bill, data, today);
+                      const debt = debtStatus(bill, data);
                       return (
                         <li key={bill.id} className="group flex items-center gap-3">
                           <IconCircle icon={CalendarClock} color="var(--accent)" />
                           <div className="flex min-h-14 min-w-0 flex-1 items-center gap-2 border-b border-border group-last:border-b-0">
                             <div className="grid min-w-0 flex-1">
-                              <span className="truncate text-sm font-medium">{bill.name}</span>
-                              <span className="text-xs text-muted-foreground">{frequencyLabel(bill)} · {paymentProgress(bill, data.billPayments)}</span>
-                              <span className="text-xs text-muted-foreground">{next ? `Next unpaid: ${formatDisplayDate(next)}` : "Ended"}</span>
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span className="truncate text-sm font-medium">{bill.name}</span>
+                                {debt?.paidOff ? <Badge tone="positive">Paid off</Badge> : null}
+                              </span>
+                              <span className="text-xs text-muted-foreground">{frequencyLabel(bill)} · {paymentProgress(bill, data)}</span>
+                              {debt ? (
+                                <span className="mt-1 grid gap-1">
+                                  <ProgressBar percent={debt.progress * 100} color={debt.paidOff ? "var(--positive)" : "var(--accent)"} />
+                                  <span className="amount text-xs text-muted-foreground">
+                                    {debt.paidOff
+                                      ? `Paid off · ${formatMoney(debt.paid, data.currency)} repaid`
+                                      : `Remaining: ${formatMoney(debt.remaining, data.currency)} · about ${debt.paymentsLeft} ${debt.paymentsLeft === 1 ? "payment" : "payments"} left`}
+                                  </span>
+                                </span>
+                              ) : null}
+                              {debt?.paidOff ? null : <span className="text-xs text-muted-foreground">{next ? `Next unpaid: ${formatDisplayDate(next)}` : "Ended"}</span>}
                             </div>
                             <span className="amount text-sm font-medium">{formatMoney(bill.expectedAmount, data.currency)}</span>
                             <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${bill.name}`} title="Edit" onClick={() => workspace.openDialog({ kind: "bill", id: bill.id })}>
@@ -867,10 +906,13 @@ export function PlannerScreen() {
                 )}
               </Card>
             </div>
-            <Card aria-labelledby="schedule">
-              <SectionTitle id="schedule">Paydays</SectionTitle>
-              <div className="mt-3"><ScheduleForm /></div>
-            </Card>
+            <div className="grid min-w-0 gap-4">
+              {workspace.period ? <TakeHomeCard data={data} period={workspace.period} titleId="planner-take-home" /> : null}
+              <Card aria-labelledby="schedule">
+                <SectionTitle id="schedule">Paydays</SectionTitle>
+                <div className="mt-3"><ScheduleForm /></div>
+              </Card>
+            </div>
           </div>
         );
       }}
@@ -1080,6 +1122,7 @@ export function SettingsScreen() {
                 <Button type="button" variant="outline" onClick={() => workspace.openDialog({ kind: "import" })}><Upload aria-hidden="true" /> Import CSV</Button>
                 <Button type="button" variant="outline" onClick={() => downloadCsv(data, data.transactions)}><Download aria-hidden="true" /> Export CSV</Button>
               </div>
+              <BackupActions data={data} />
             </Card>
           </div>
         );

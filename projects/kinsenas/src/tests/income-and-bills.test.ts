@@ -40,6 +40,7 @@ function workspace(): WorkspaceData {
         accountId: "checking",
         categoryId: "housing",
         bucketId: "needs",
+        principal: null,
       },
     ],
   };

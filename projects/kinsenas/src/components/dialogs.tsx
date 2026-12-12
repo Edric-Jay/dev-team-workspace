@@ -19,12 +19,13 @@ import {
   type CategoryKind,
   type TxType,
 } from "@/lib/domain/types";
-import { describeSchedule, finalOccurrence, nextOccurrences, scheduleError } from "@/lib/domain/bills";
-import { formatMoney, parseMoneyInput } from "@/lib/domain/money";
+import { describeSchedule, finalOccurrence, nextOccurrences, occurrenceInfo, scheduleError } from "@/lib/domain/bills";
+import { formatMoney, parseMoneyInput, roundMoney } from "@/lib/domain/money";
 import { canSaveTransaction, leftToAssign } from "@/lib/domain/validation";
 import type { TransactionInput } from "@/lib/domain/mutate";
 import { Button, Checkbox, Dialog, Field, Input, MoneyInput, Select, Switch, TextArea } from "@/components/ui";
 import { useWorkspace } from "@/components/workspace";
+import { normalizeText, payeeSuggestions } from "@/lib/domain/search";
 
 function choices<T extends { id: string; archived: boolean }>(items: T[], current: string) {
   return items.filter((item) => !item.archived || item.id === current);
@@ -80,6 +81,8 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
   );
   const [pin, setPin] = useState(false);
   const [paydaySalary, setPaydaySalary] = useState(Boolean(existing?.paydaySalary));
+  // Fields the user chose by hand; a payee suggestion never overwrites them.
+  const [touched, setTouched] = useState({ category: Boolean(existing), bucket: Boolean(existing) });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   if (!data) return null;
@@ -88,6 +91,18 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
   const categoryKind: CategoryKind = type === "income" ? "income" : "expense";
   const kindCategories = categoriesOf(data.categories, categoryKind);
   const salaryAvailable = periodContaining(data.paydays, date) !== null;
+  const suggestions = type === "transfer" ? [] : payeeSuggestions(data, type, payee);
+
+  function changePayee(value: string) {
+    setPayee(value);
+    if (type === "transfer") return;
+    const match = payeeSuggestions(data!, type, value, 50).find((item) => normalizeText(item.payee) === normalizeText(value));
+    if (!match) return;
+    if (!touched.category && match.categoryId && data!.categories.some((item) => item.id === match.categoryId && item.kind === categoryKind)) {
+      setCategoryId(match.categoryId);
+    }
+    if (type === "expense" && !touched.bucket && match.bucketId) setBucketId(match.bucketId);
+  }
 
   function changeType(next: TxType) {
     setType(next);
@@ -201,7 +216,7 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
       ) : null}
       {type !== "transfer" && !split ? (
         <Field label={type === "income" ? "Income category" : "Expense category"} htmlFor={`${formId}-category`}>
-          <Select id={`${formId}-category`} value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
+          <Select id={`${formId}-category`} value={categoryId} onChange={(event) => { setCategoryId(event.target.value); setTouched((current) => ({ ...current, category: true })); }}>
             <option value="">Choose a category</option>
             {choices(kindCategories, categoryId).map((category) => (
               <option key={category.id} value={category.id}>{category.name}{category.archived ? " (archived)" : ""}</option>
@@ -211,7 +226,7 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
       ) : null}
       {type === "expense" && !split ? (
         <Field label="Budget bucket" htmlFor={`${formId}-bucket`}>
-          <Select id={`${formId}-bucket`} value={bucketId} onChange={(event) => setBucketId(event.target.value)}>
+          <Select id={`${formId}-bucket`} value={bucketId} onChange={(event) => { setBucketId(event.target.value); setTouched((current) => ({ ...current, bucket: true })); }}>
             <option value="">Choose a budget bucket</option>
             {choices(data.buckets, bucketId).map((bucket) => (
               <option key={bucket.id} value={bucket.id}>{bucket.name}{bucket.archived ? " (archived)" : ""}</option>
@@ -245,8 +260,23 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
           <Button type="button" variant="outline" onClick={() => setLines([...lines, { categoryId: "", bucketId: "", amount: "" }])}>Add split line</Button>
         </div>
       ) : null}
-      <Field label="Payee" htmlFor={`${formId}-payee`}>
-        <Input id={`${formId}-payee`} value={payee} onChange={(event) => setPayee(event.target.value)} />
+      <Field
+        label="Payee"
+        htmlFor={`${formId}-payee`}
+        hint={type === "transfer" ? undefined : "Pick a previous payee to fill in the category you usually use with it."}
+      >
+        <Input
+          id={`${formId}-payee`}
+          list={suggestions.length > 0 ? `${formId}-payees` : undefined}
+          autoComplete="off"
+          value={payee}
+          onChange={(event) => changePayee(event.target.value)}
+        />
+        {suggestions.length > 0 ? (
+          <datalist id={`${formId}-payees`}>
+            {suggestions.map((item) => <option key={item.payee} value={item.payee} />)}
+          </datalist>
+        ) : null}
       </Field>
       <Field label="Note" htmlFor={`${formId}-note`}>
         <TextArea id={`${formId}-note`} value={note} onChange={(event) => setNote(event.target.value)} />
@@ -559,11 +589,15 @@ function BillDialog({ billId }: { billId?: string }) {
   const [accountId, setAccountId] = useState(existing?.accountId ?? "");
   const [categoryId, setCategoryId] = useState(existing?.categoryId ?? "");
   const [bucketId, setBucketId] = useState(existing?.bucketId ?? "");
+  const [isDebt, setIsDebt] = useState(existing?.principal != null);
+  const [principal, setPrincipal] = useState(existing?.principal != null ? String(existing.principal) : "");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   if (!data) return null;
 
   const parsed = parseMoneyInput(amount);
+  const parsedPrincipal = isDebt ? parseMoneyInput(principal) : null;
+  const principalProblem = isDebt && (parsedPrincipal === null || parsedPrincipal <= 0) ? "Enter the amount owed." : null;
   const schedule = {
     firstDueDate: due,
     unit,
@@ -572,7 +606,7 @@ function BillDialog({ billId }: { billId?: string }) {
     endDate: unit !== "once" && endMode === "date" ? endDate || "" : null,
   };
   const scheduleProblem = unit !== "once" && endMode === "date" && !endDate ? "Enter an end date." : scheduleError({ ...schedule, endDate: schedule.endDate || null });
-  const ready = Boolean(name.trim()) && parsed !== null && !scheduleProblem;
+  const ready = Boolean(name.trim()) && parsed !== null && !scheduleProblem && !principalProblem;
   const cleanSchedule = { ...schedule, endDate: schedule.endDate || null };
   const preview = ready ? nextOccurrences(cleanSchedule, due > today ? due : today, 3) : [];
   const final = ready ? finalOccurrence(cleanSchedule) : null;
@@ -591,6 +625,7 @@ function BillDialog({ billId }: { billId?: string }) {
       accountId: accountId || null,
       categoryId: categoryId || null,
       bucketId: bucketId || null,
+      principal: isDebt ? parsedPrincipal : null,
     });
     if (result.ok) workspace.closeDialog();
     else setMessage(result.error);
@@ -605,6 +640,12 @@ function BillDialog({ billId }: { billId?: string }) {
     >
       <Field label="Name" htmlFor={`${formId}-name`}><Input id={`${formId}-name`} value={name} onChange={(event) => setName(event.target.value)} /></Field>
       <Field label="Amount" htmlFor={`${formId}-amount`}><MoneyInput id={`${formId}-amount`} currency={data.currency} value={amount} onChange={(event) => setAmount(event.target.value)} /></Field>
+      <Checkbox id={`${formId}-debt`} checked={isDebt} onCheckedChange={setIsDebt} label="This is a debt or installment" />
+      {isDebt ? (
+        <Field label="Amount owed" htmlFor={`${formId}-principal`} hint="The total still to repay. Each linked payment lowers the balance; at zero the bill is paid off.">
+          <MoneyInput id={`${formId}-principal`} currency={data.currency} value={principal} onChange={(event) => setPrincipal(event.target.value)} />
+        </Field>
+      ) : null}
       <Field label="First due date" htmlFor={`${formId}-due`}><Input id={`${formId}-due`} type="date" value={due} onChange={(event) => setDue(event.target.value)} /></Field>
       <Field label="Repeats" htmlFor={`${formId}-unit`}>
         <Select id={`${formId}-unit`} value={unit} onChange={(event) => setUnit(event.target.value as BillUnit)}>
@@ -677,7 +718,7 @@ function BillDialog({ billId }: { billId?: string }) {
           <ul className="grid gap-1">
             {handled.map((payment) => (
               <li key={payment.id} className="flex items-center justify-between gap-2 text-sm">
-                <span>{formatDisplayDate(payment.occurrenceDate)} · {payment.status === "paid" ? "Paid" : "Skipped"}</span>
+                <span>{formatDisplayDate(payment.occurrenceDate)} · {payment.status === "paid" ? "Paid" : payment.status === "settled" ? "Marked fully paid" : "Skipped"}</span>
                 <Button type="button" variant="ghost" aria-label={`Undo ${payment.status} for ${formatDisplayDate(payment.occurrenceDate)}`} onClick={() => void workspace.removeBillPayment(payment.id).then((result) => { if (!result.ok) setMessage(result.error); })}>
                   <Undo2 aria-hidden="true" /> Undo
                 </Button>
@@ -732,8 +773,10 @@ function LinkBillDialog({ billId, occurrenceDate }: { billId: string; occurrence
   const formId = useId();
   const activeId = <T extends { id: string; archived: boolean }>(items: T[] | undefined, wanted: string | null | undefined) =>
     wanted && items?.some((item) => item.id === wanted && !item.archived) ? wanted : "";
+  const info = bill && data ? occurrenceInfo(bill, occurrenceDate, data) : null;
+  const left = info ? roundMoney(Math.max(0, info.expected - info.paid)) : 0;
   const [transactionId, setTransactionId] = useState("");
-  const [amount, setAmount] = useState(bill ? String(bill.expectedAmount) : "");
+  const [amount, setAmount] = useState(bill ? String(info && info.paid > 0 ? left : bill.expectedAmount) : "");
   const [date, setDate] = useState(todayISO());
   const [accountId, setAccountId] = useState(activeId(data?.accounts, bill?.accountId));
   const [categoryId, setCategoryId] = useState(activeId(data?.categories.filter((item) => item.kind === "expense"), bill?.categoryId));
@@ -793,6 +836,14 @@ function LinkBillDialog({ billId, occurrenceDate }: { billId: string; occurrence
     else setMessage(result.error);
   }
 
+  async function settle() {
+    const result = await workspace.settleBillOccurrence({ billId, occurrenceDate });
+    if (result.ok) workspace.closeDialog();
+    else setMessage(result.error);
+  }
+
+  const paidRows = (info?.rows ?? []).filter((row) => row.status === "paid");
+
   return (
     <Dialog
       open
@@ -800,6 +851,30 @@ function LinkBillDialog({ billId, occurrenceDate }: { billId: string; occurrence
       title={`Pay ${bill?.name ?? "bill"} due ${formatDisplayDate(occurrenceDate)}`}
       description="The payment counts in the payday period that contains the due date. The expense can use a different date."
     >
+      {info && paidRows.length > 0 ? (
+        <div className="grid gap-2 rounded-lg border border-border p-3">
+          <p className="amount text-sm font-medium">{formatMoney(info.paid, workspaceData.currency)} of {formatMoney(info.expected, workspaceData.currency)} paid</p>
+          <ul className="grid gap-1">
+            {paidRows.map((row) => {
+              const expense = workspaceData.transactions.find((item) => item.id === row.transactionId);
+              return (
+                <li key={row.id} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="amount">{expense ? `${formatDisplayDate(expense.date)} · ${formatMoney(expense.amount, workspaceData.currency)}` : "Linked expense"}</span>
+                  <Button type="button" variant="ghost" aria-label={`Unlink payment${expense ? ` of ${formatMoney(expense.amount, workspaceData.currency)}` : ""}`} onClick={() => void workspace.removeBillPayment(row.id).then((result) => { if (!result.ok) setMessage(result.error); })}>
+                    <Undo2 aria-hidden="true" /> Unlink
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+          {info.state === "partly" ? (
+            <>
+              <Button type="button" variant="outline" onClick={() => void settle()}>Mark as fully paid</Button>
+              <p className="text-xs text-muted-foreground">Closes this due date at {formatMoney(info.paid, workspaceData.currency)}, for a bill that was paid short. Or add another expense below.</p>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       <Field label="Existing expense" htmlFor={`${formId}-existing`} hint="Unlinked expenses within a month of the due date.">
         <Select id={`${formId}-existing`} value={transactionId} onChange={(event) => setTransactionId(event.target.value)}>
           <option value="">Record a new expense</option>
@@ -831,13 +906,13 @@ function LinkBillDialog({ billId, occurrenceDate }: { billId: string; occurrence
             </Select>
           </Field>
           <Field label="Payee" htmlFor={`${formId}-payee`}><Input id={`${formId}-payee`} value={payee} onChange={(event) => setPayee(event.target.value)} /></Field>
-          <Button type="button" disabled={!parseMoneyInput(amount) || !accountId || !categoryId || !bucketId || !isValidISODate(date)} onClick={() => void createAndLink()}>Save expense and mark paid</Button>
+          <Button type="button" disabled={!parseMoneyInput(amount) || !accountId || !categoryId || !bucketId || !isValidISODate(date)} onClick={() => void createAndLink()}>{paidRows.length > 0 ? "Save expense and add payment" : "Save expense and mark paid"}</Button>
         </>
       )}
-      <div className="grid gap-1 border-t border-border pt-3">
+      {paidRows.length > 0 ? null : <div className="grid gap-1 border-t border-border pt-3">
         <Button type="button" variant="outline" onClick={() => void skip()}><SkipForward aria-hidden="true" /> Skip this due date</Button>
         <p className="text-xs text-muted-foreground">For a due date you do not owe, such as a waived month. It leaves the overdue list without an expense.</p>
-      </div>
+      </div>}
       {message ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
     </Dialog>
   );

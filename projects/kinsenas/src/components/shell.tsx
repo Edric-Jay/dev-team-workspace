@@ -25,6 +25,8 @@ import { activeAccounts } from "@/lib/domain/ledger";
 import { Button, Menu, MenuItem, MenuSeparator, Sheet, SheetRow } from "@/components/ui";
 import { DialogHost } from "@/components/dialogs";
 import { useWorkspace, type DialogRequest } from "@/components/workspace";
+import { dueSoonCount } from "@/lib/domain/bills";
+import { todayISO } from "@/lib/domain/dates";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
 
@@ -59,6 +61,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const workspace = useWorkspace();
+  const dueSoon = workspace.data ? dueSoonCount(workspace.data, todayISO()) : 0;
   const [hydrated, setHydrated] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const fabRef = useRef<HTMLButtonElement>(null);
@@ -82,9 +85,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-full md:grid md:grid-cols-[240px_minmax(0,1fr)]">
+    <div className="min-h-full md:grid md:grid-cols-[240px_minmax(0,1fr)] print:block">
       <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:rounded-xl focus:bg-surface focus:p-3">Skip to content</a>
-      <aside className="sticky top-0 hidden h-screen flex-col border-r border-border bg-surface px-3 py-4 md:flex">
+      <aside className="sticky top-0 hidden h-screen print:!hidden flex-col border-r border-border bg-surface px-3 py-4 md:flex">
         <Brand />
         <nav aria-label="Primary" className="mt-6 grid gap-1">
           {SIDE_NAV.map((item) => {
@@ -99,17 +102,18 @@ export function Shell({ children }: { children: React.ReactNode }) {
               >
                 <Icon aria-hidden="true" className="h-[18px] w-[18px]" />
                 {item.label}
+                {item.href === "/planner" ? <DueSoonBadge count={dueSoon} /> : null}
               </Link>
             );
           })}
         </nav>
       </aside>
       <div className="min-w-0">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-border bg-surface px-4 md:hidden">
+        <header className="sticky top-0 z-30 flex h-14 print:hidden items-center justify-between gap-2 border-b border-border bg-surface px-4 md:hidden">
           <Brand compact />
           <AccountSheet label={accountLabel} />
         </header>
-        <div className="sticky top-0 z-30 hidden h-16 border-b border-border bg-background md:block">
+        <div className="sticky top-0 z-30 hidden h-16 border-b border-border bg-background md:block print:!hidden">
           <div className="mx-auto flex h-full w-full max-w-[1120px] items-center justify-end gap-2 px-8">
             <Menu
               trigger={
@@ -136,7 +140,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         >
           {children}
         </main>
-        <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
+        <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 print:hidden border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
           <ul className="grid h-16 grid-cols-4">
             {PRIMARY_NAV.map((item) => {
               const current = isCurrent(pathname, item.href);
@@ -148,7 +152,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
                     aria-current={current ? "page" : undefined}
                     className={`flex h-full min-w-0 flex-col items-center justify-center gap-1 text-[11px] ${current ? "font-medium text-primary" : "text-muted-foreground"}`}
                   >
-                    <Icon aria-hidden="true" className="h-5 w-5" />
+                    <span className="relative">
+                      <Icon aria-hidden="true" className="h-5 w-5" />
+                      {item.href === "/planner" ? <DueSoonBadge count={dueSoon} compact /> : null}
+                    </span>
                     <span className="max-w-full truncate">{item.label}</span>
                   </Link>
                 </li>
@@ -163,7 +170,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           aria-haspopup="dialog"
           aria-expanded={actionsOpen}
           onClick={() => setActionsOpen(true)}
-          className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-40 inline-flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background md:hidden"
+          className="print:hidden fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-40 inline-flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background md:hidden"
         >
           <Plus aria-hidden="true" className="h-6 w-6" />
           <span className="sr-only">Add</span>
@@ -179,6 +186,24 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <DialogHost />
       </div>
     </div>
+  );
+}
+
+/** The number of bills overdue or due within 3 days, with words for screen readers. */
+function DueSoonBadge({ count, compact = false }: { count: number; compact?: boolean }) {
+  if (count === 0) return null;
+  const label = `${count} ${count === 1 ? "bill" : "bills"} overdue or due soon`;
+  return (
+    <span
+      className={
+        compact
+          ? "absolute -top-1.5 -right-2.5 min-w-4 rounded-full bg-negative px-1 text-center text-[10px] leading-4 font-semibold text-surface"
+          : "ml-auto min-w-5 rounded-full bg-negative px-1.5 text-center text-xs leading-5 font-semibold text-surface"
+      }
+    >
+      <span aria-hidden="true">{count > 99 ? "99+" : count}</span>
+      <span className="sr-only">, {label}</span>
+    </span>
   );
 }
 

@@ -1,3 +1,4 @@
+import { matchesQuery } from "./search";
 import { roundMoney } from "./money";
 import type { Period, Transaction, TxType, WorkspaceData } from "./types";
 
@@ -88,13 +89,11 @@ export type LedgerFilters = {
   bucketId: string | null;
 };
 
-export function filterTransactions(data: Pick<WorkspaceData, "transactions" | "splits">, filters: LedgerFilters): Transaction[] {
-  const query = filters.query.trim().toLowerCase();
+/** Applies the ledger filters. The search query matches payee, note, category name and amount (see search.ts). */
+export function filterTransactions(data: Pick<WorkspaceData, "transactions" | "splits"> & Partial<Pick<WorkspaceData, "categories">>, filters: LedgerFilters): Transaction[] {
+  const searchable = { ...data, categories: data.categories ?? [] };
   return data.transactions.filter((transaction) => {
-    if (query) {
-      const haystack = `${transaction.payee}\n${transaction.note}`.toLowerCase();
-      if (!haystack.includes(query)) return false;
-    }
+    if (filters.query.trim() && !matchesQuery(searchable, transaction, filters.query)) return false;
     if (filters.from && transaction.date < filters.from) return false;
     if (filters.through && transaction.date > filters.through) return false;
     if (

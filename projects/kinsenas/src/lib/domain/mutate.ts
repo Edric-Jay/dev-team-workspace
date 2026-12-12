@@ -1,6 +1,6 @@
 import { periodContaining, validateMonthPaydays } from "./periods";
 import { parseISODate } from "./dates";
-import { isOccurrence, scheduleError } from "./bills";
+import { isOccurrence, occurrenceInfo, scheduleError } from "./bills";
 import type { ParsedRow } from "./csv";
 import { roundMoney } from "./money";
 import { savingsDeltas } from "./ledger";
@@ -446,6 +446,7 @@ export type BillInput = BillSchedule & {
   accountId?: string | null;
   categoryId?: string | null;
   bucketId?: string | null;
+  principal?: number | null;
 };
 
 /** Normalizes a schedule: a once bill has no interval and no end; a repeating bill has at most one end. */
@@ -479,6 +480,8 @@ export function saveBill(data: WorkspaceData, input: BillInput): MutationResult 
     return fail(data, "The default category must be an expense category.");
   }
   if (bucketId && !data.buckets.some((bucket) => bucket.id === bucketId)) return fail(data, "Default budget bucket not found.");
+  const principal = input.principal ?? null;
+  if (principal !== null && (!Number.isFinite(principal) || principal <= 0)) return fail(data, "Enter an amount owed greater than zero.");
   const bill: Bill = {
     id: existing?.id ?? id(),
     name,
@@ -487,6 +490,7 @@ export function saveBill(data: WorkspaceData, input: BillInput): MutationResult 
     accountId,
     categoryId,
     bucketId,
+    principal: principal === null ? null : roundMoney(principal),
   };
   const bills = existing ? data.bills.map((item) => (item.id === bill.id ? bill : item)) : [...data.bills, bill];
   return { ok: true, data: { ...data, bills } };
@@ -539,13 +543,24 @@ export function importParsedRows(data: WorkspaceData, rows: ParsedRow[]): Mutati
   return { ok: true, data: next };
 }
 
-function occurrenceCheck(data: WorkspaceData, billId: string, occurrenceDate: string): { ok: true; bill: Bill } | { ok: false; error: string } {
+type OccurrenceAction = "link" | "skip" | "settle";
+
+function occurrenceCheck(
+  data: WorkspaceData,
+  billId: string,
+  occurrenceDate: string,
+  action: OccurrenceAction,
+): { ok: true; bill: Bill } | { ok: false; error: string } {
   const bill = data.bills.find((item) => item.id === billId);
   if (!bill) return { ok: false, error: "Bill not found." };
   if (!isOccurrence(bill, occurrenceDate)) return { ok: false, error: "That date is not one of this bill's due dates." };
-  if (data.billPayments.some((payment) => payment.billId === billId && payment.occurrenceDate === occurrenceDate)) {
-    return { ok: false, error: "That due date is already paid or skipped." };
+  const info = occurrenceInfo(bill, occurrenceDate, data);
+  if (info.state === "skipped") return { ok: false, error: "That due date is skipped. Undo the skip first." };
+  if (action === "skip" && info.rows.length > 0) {
+    return { ok: false, error: "Expenses are linked to that due date. Remove them before skipping it." };
   }
+  if (info.state === "paid") return { ok: false, error: "That due date is already paid." };
+  if (action === "settle" && info.state !== "partly") return { ok: false, error: "Only a partly paid due date can be marked as fully paid." };
   return { ok: true, bill };
 }
 
@@ -553,7 +568,7 @@ export function linkBillPayment(
   data: WorkspaceData,
   input: { billId: string; occurrenceDate: string; transactionId: string; periodStart: string },
 ): MutationResult {
-  const checked = occurrenceCheck(data, input.billId, input.occurrenceDate);
+  const checked = occurrenceCheck(data, input.billId, input.occurrenceDate, "link");
   if (!checked.ok) return fail(data, checked.error);
   const transaction = data.transactions.find((item) => item.id === input.transactionId);
   if (!transaction || transaction.type !== "expense") return fail(data, "Choose an expense to link.");
@@ -579,7 +594,7 @@ export function payBill(
   input: { billId: string; occurrenceDate: string; periodStart: string; expense: TransactionInput },
 ): MutationResult & { transactionId?: string } {
   if (input.expense.type !== "expense") return fail(data, "A bill is paid with an expense.");
-  const checked = occurrenceCheck(data, input.billId, input.occurrenceDate);
+  const checked = occurrenceCheck(data, input.billId, input.occurrenceDate, "link");
   if (!checked.ok) return fail(data, checked.error);
   const before = new Set(data.transactions.map((transaction) => transaction.id));
   const saved = saveTransaction(data, { ...input.expense, pin: false });
@@ -593,7 +608,7 @@ export function payBill(
 
 /** Marks a due date as not owed this time, so it leaves the overdue list without an expense. */
 export function skipBillOccurrence(data: WorkspaceData, input: { billId: string; occurrenceDate: string }): MutationResult {
-  const checked = occurrenceCheck(data, input.billId, input.occurrenceDate);
+  const checked = occurrenceCheck(data, input.billId, input.occurrenceDate, "skip");
   if (!checked.ok) return fail(data, checked.error);
   const payment: BillPayment = {
     id: id(),
@@ -606,7 +621,22 @@ export function skipBillOccurrence(data: WorkspaceData, input: { billId: string;
   return { ok: true, data: { ...data, billPayments: [...data.billPayments, payment] } };
 }
 
-/** Undoes a paid link or a skip. A linked expense stays in the ledger. */
+/** Closes a partly paid due date at the amount already paid ("Mark as fully paid"). */
+export function settleBillOccurrence(data: WorkspaceData, input: { billId: string; occurrenceDate: string }): MutationResult {
+  const checked = occurrenceCheck(data, input.billId, input.occurrenceDate, "settle");
+  if (!checked.ok) return fail(data, checked.error);
+  const payment: BillPayment = {
+    id: id(),
+    billId: input.billId,
+    occurrenceDate: input.occurrenceDate,
+    status: "settled",
+    transactionId: null,
+    periodStart: null,
+  };
+  return { ok: true, data: { ...data, billPayments: [...data.billPayments, payment] } };
+}
+
+/** Undoes a paid link, a skip or a settle. A linked expense stays in the ledger. */
 export function removeBillPayment(data: WorkspaceData, paymentId: string): MutationResult {
   if (!data.billPayments.some((payment) => payment.id === paymentId)) return fail(data, "That payment mark was not found.");
   return { ok: true, data: { ...data, billPayments: data.billPayments.filter((payment) => payment.id !== paymentId) } };
