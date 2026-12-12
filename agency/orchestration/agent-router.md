@@ -1,27 +1,19 @@
-# Agent router
+# Agent router - which specialist does which request
 
-Last updated: 2026-12-08
-
-1. Read the active project from `workflow-state.md`.
-2. If the id is empty or could match more than one registry row, ask the user to select a project.
-3. Match the request to one workflow.
-4. The Team Lead writes the execution plan and the next handoff.
-5. The user, or a same-chat delegation, runs the named specialist.
-6. The specialist writes the output and the five-line report.
-7. The Team Lead updates `.icm/workflow-state.md`.
+The Team Lead uses this table to name the next agent. Each agent's contract is `agency/roles/<agent>.md`; the list of agents is `registry/agent-assignments.md`.
 
 | Request | Workflow | Next agent |
 |---------|----------|------------|
-| New product | `../workflows/new-project.md` | `product-manager`, then `software-architect` after requirements are accepted |
-| Sequence approved architecture | `../workflows/new-project.md` | `sprint-prioritizer` |
-| Feature | `../workflows/new-feature.md` | Lane owner: `frontend-developer`, `backend-architect`, or `database-optimizer` |
-| Bug | `../workflows/bug-fix.md` | Lane owner for the failing layer |
-| Refactor | `../workflows/refactoring.md` | Lane owner |
-| Tests | `../skills` testing skill | `test-automation-engineer`, then `evidence-collector` |
-| Security review | `../standards/security.md` | `application-security-engineer` |
-| Threat model during architecture | `../workflows/new-project.md` | `security-architect` |
-| Code review | code-review skill | `code-reviewer` |
-| Docs | maintenance inside deployment or feature closeout | `technical-writer` |
-| Release | `../workflows/deployment.md` | `devops-automator` |
+| New product | [new-project](../workflows/new-project.md) | `product-manager`; `software-architect` after the requirements gate |
+| Threat model during architecture | [new-project](../workflows/new-project.md) | `security-architect` |
+| Sequence approved architecture | [new-project](../workflows/new-project.md) | `sprint-prioritizer` |
+| Feature | [new-feature](../workflows/new-feature.md) | Lane owner: `frontend-developer`, `backend-architect` or `database-optimizer` |
+| Bug | [bug-fix](../workflows/bug-fix.md) | Lane owner for the failing layer |
+| Refactor | [refactoring](../workflows/refactoring.md) | Lane owner |
+| Tests | [testing standard](../standards/testing.md) | `test-automation-engineer`, then `evidence-collector` |
+| Security review | [security standard](../standards/security.md) | `application-security-engineer` |
+| Code review | [new-feature](../workflows/new-feature.md), step 7 | `code-reviewer` |
+| Docs | closeout of a feature or release | `technical-writer` |
+| Release | [deployment](../workflows/deployment.md) | `devops-automator` |
 
-Role files are listed in `../../registry/agent-assignments.md`.
+If the active project is empty, or a request could match more than one project, ask the user before routing.

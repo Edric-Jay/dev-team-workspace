@@ -5,10 +5,4 @@ description: Adds tests and writes an evidence report for the active project. Us
 
 # Testing
 
-Follow `agency/standards/testing.md`.
-
-1. Delegate `test-automation-engineer` to write tests under `projects/<id>/tests/`.
-2. Delegate `evidence-collector` to run them. That agent writes `.icm/reviews/test-report.md` and does not change product code.
-3. Quote the command, the exit code, and any failing assertion.
-4. List untested scope as untested.
-5. Stop. A report without command output does not complete the stage.
+Follow `agency/standards/testing.md`. `test-automation-engineer` writes the tests; `evidence-collector` runs every command through `python -I _tools/run_check.py` and writes `.icm/reviews/test-report.md`. A report without check files does not complete the stage.

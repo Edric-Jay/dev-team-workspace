@@ -1,48 +1,33 @@
-# New feature
+# new-feature - add behavior to the active project
 
-## Trigger
-
-The user asks to add behavior to the active project.
-
-## Required context
-
-Active project id, `PROJECT.md`, `docs/architecture/`, `.icm/workflow-state.md`, and an approved architecture gate.
-
-## Agents
-
-- Responsible: `team-lead`
-- Supporting: `sprint-prioritizer` when the work needs a new task split. Then the lane owner: `frontend-developer`, `backend-architect`, or `database-optimizer`. Then `test-automation-engineer`, `evidence-collector`, `application-security-engineer`, `code-reviewer`, and `technical-writer` in that order.
+Responsible: `team-lead`. Specialists in order: `sprint-prioritizer` (if the task split changes), the lane owner (`frontend-developer`, `backend-architect` or `database-optimizer`), `test-automation-engineer`, `evidence-collector`, `application-security-engineer`, `code-reviewer`, `technical-writer`.
 
 ## Inputs
 
-- The feature request
-- The accepted architecture and API notes
-- The task write scope
+- Working (this run): the feature request; `projects/<id>/.icm/tasks/plan.md`
+- Reference (every run): `projects/<id>/PROJECT.md`
+- Reference (every run): `projects/<id>/docs/architecture/architecture.md`
+- Reference (every run): `projects/<id>/.icm/approvals/architecture.md`
 
-## Steps
+Do NOT load: other projects, earlier handoffs, earlier review reports.
 
-1. Stop if the architecture gate is not `approved`.
-2. Add a task under `.icm/tasks/` with owner, write scope, and dependencies.
-3. Delegate implementation to the lane owner. Independent lanes with separate directories may be named in the same chat.
-4. Integrate by reading each lane report before either side edits a shared contract. Contract edits go back to architecture.
-5. Run the testing workflow steps in `../standards/testing.md`.
-6. Run the security review in `../standards/security.md`.
-7. After the security gate is approved, delegate `code-reviewer`.
-8. Write `.icm/approvals/merge.md` with status `pending`.
+## Process
+
+1. Stop if `.icm/approvals/architecture.md` is not `approved`.
+2. Add a task row to `.icm/tasks/plan.md`: owner, write scope, dependencies.
+3. Hand off to the lane owner. Lanes with separate directories may run in the same chat, each with its own handoff.
+4. Integrate by reading each lane's report before anyone edits a shared contract. Contract changes go back to architecture.
+5. Testing: `test-automation-engineer`, then `evidence-collector` (see `agency/standards/testing.md`).
+6. Security review: `application-security-engineer`. Stop. **Gate: security.**
+7. After `security` is `approved`, hand off to `code-reviewer`. Stop. **Gate: merge.**
 
 ## Outputs
 
-- Code inside the lane write scope
-- Tests and `.icm/reviews/test-report.md`
-- `.icm/reviews/security-report.md` and a pending security gate
-- `.icm/reviews/code-review.md` and a pending merge gate
+- Code inside the lane write scope, with tests
+- `.icm/checks/*.md`, `.icm/reviews/test-report.md`
+- `.icm/reviews/security-report.md` and `.icm/approvals/security.md`
+- `.icm/reviews/code-review.md` and `.icm/approvals/merge.md`
 
-## Acceptance
+## Check
 
-- The feature matches a success measure in the requirements or an accepted task.
-- Tests cited in the evidence report cover the change.
-- Security blockers are resolved or explicitly accepted by the user.
-
-## Approval
-
-Security gate before code review. Merge gate before merging to the main branch.
+Every `.icm/checks/` file for this feature starts with `pass`, including each handoff's scope check; then the user sets the security and merge gates.

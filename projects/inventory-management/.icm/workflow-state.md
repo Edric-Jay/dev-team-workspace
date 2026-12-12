@@ -1,25 +1,20 @@
-# Project workflow state
+---
+stage: security review
+status: drafted
+handoff: projects/inventory-management/.icm/handoffs/2026-12-08T071500Z-application-security-engineer.md
+---
+# Project workflow state - where this project is now
 
-- Project: inventory-management
-- Stage: security review
-- Status: drafted
-- Handoff: projects/inventory-management/.icm/handoffs/2026-12-08T071500Z-application-security-engineer.md
+The frontmatter is the only home of this project's stage. Gate status is never copied here: open `.icm/approvals/` or the generated `registry/projects.md`.
 
-## Gates
-
-| Gate | Status | File |
-|------|--------|------|
-| Architecture | approved | `.icm/approvals/architecture.md` |
-| Security | pending | `.icm/approvals/security.md` |
-| Merge | not-started | `.icm/approvals/merge.md` |
-| Production | not-started | `.icm/approvals/production.md` |
+The security review is drafted. Code review starts after the user approves the security gate.
 
 ## Lanes
 
-| Lane | Branch | Status |
-|------|--------|--------|
-| frontend | | idle |
-| backend | | idle |
-| database | | idle |
+| Lane | Write directory | Branch | Status |
+|------|-----------------|--------|--------|
+| frontend | `src/frontend/` | | idle |
+| backend | `src/backend/` | | idle |
+| database | `src/db/` | | idle |
 
-Backend and database stay idle because this version has no server and no database. Local storage is a frontend concern.
+Backend and database stay idle: this version has no server and no database. Local storage is a frontend concern.

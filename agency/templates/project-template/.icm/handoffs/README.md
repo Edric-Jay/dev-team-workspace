@@ -1,3 +1,3 @@
 # Handoffs
 
-Files here record a transfer. The format is `agency/orchestration/handoff-protocol.md`. A file does not start the next agent.
+One file per transfer, named `<utc>-<agent>.md`, copied from `agency/templates/handoff.md`. Saving a handoff does not start the agent.

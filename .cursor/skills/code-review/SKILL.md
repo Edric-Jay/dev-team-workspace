@@ -5,8 +5,4 @@ description: Reviews the active project's change for correctness, security, and 
 
 # Code review
 
-1. Stop if a security-sensitive change has no approved security gate.
-2. Delegate `code-reviewer`. Write scope is `.icm/reviews/code-review.md` and `.icm/approvals/merge.md`.
-3. The review lists blockers, suggestions, and notes. Product code stays unchanged.
-4. Write the merge gate with status `pending`.
-5. The user merges to the main branch after setting that gate to `approved`.
+Hand off to `code-reviewer` (contract: `agency/roles/code-reviewer.md`). It stops if a security-sensitive change has no `approved` security gate, writes `.icm/reviews/code-review.md`, and creates `.icm/approvals/merge.md` as `pending`. Product code stays unchanged. The user merges after approving the merge gate.

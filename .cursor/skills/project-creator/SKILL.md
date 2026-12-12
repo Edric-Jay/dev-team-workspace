@@ -5,11 +5,10 @@ description: Creates an isolated ICM project in the dev-team agency. Use when th
 
 # Project creator
 
-Follow `agency/workflows/new-project.md`.
+Follow `agency/workflows/new-project.md`, steps 1 to 5.
 
-1. Ask for any missing item: name, id, stack, project type, and the user job to be done.
-2. Supported types are web, mobile, API, SaaS, desktop, full-stack, and AI application. Record the type in `PROJECT.md`. The same specialist team is assigned either way.
-3. Copy `agency/templates/project-template/` to `projects/<id>/`.
-4. Fill `PROJECT.md` and `CONTEXT.md`. Add one registry row. Set the active project.
-5. Delegate requirements to the `product-manager` subagent. Use `agency/templates/requirements-template.md`.
-6. Stop before architecture and before any feature code. The user edits `docs/requirements/requirements.md` first.
+1. Ask for any missing item: name, id, stack, project type (web, mobile, API, SaaS, desktop, full-stack, AI application) and the job to be done.
+2. Copy `agency/templates/project-template/` to `projects/<id>/`. Fill `PROJECT.md` frontmatter and `CONTEXT.md`.
+3. Set `active_project:` and run `python -I _tools/status.py`.
+4. Hand off requirements to `product-manager` (contract: `agency/roles/product-manager.md`).
+5. Stop at the requirements gate. The user edits `docs/requirements/requirements.md` and sets `.icm/approvals/requirements.md`.

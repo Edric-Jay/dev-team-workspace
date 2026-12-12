@@ -1,6 +1,6 @@
 # Plan: Inventory Management
 
-Architecture gate: approved.
+Gates live in `../approvals/`. The Status column below is the only home of a task's status.
 
 ## Sequence
 

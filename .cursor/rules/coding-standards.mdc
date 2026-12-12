@@ -6,14 +6,4 @@ alwaysApply: false
 
 # Coding standards
 
-- Match the conventions already in this project. Do not import another project's stack or style.
-- Edit only files named by the handoff write scope.
-- Handle errors with context. Parameterize SQL. Validate input at the boundary.
-- Cover the changed behavior with a test in the same change.
-- Update `docs/` when setup, usage, or the API changes.
-
-```javascript
-await db.query('select id from items where sku = $1', [sku]);
-```
-
-The long form is `agency/standards/development.md`.
+Follow `agency/standards/development.md` and the conventions already in this project. Do not import another project's stack or style. Run `python -I _tools/check_scope.py <handoff>` before reporting.

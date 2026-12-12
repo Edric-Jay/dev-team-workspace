@@ -1,50 +1,32 @@
-# New project
+# new-project - create a project and carry it to an approved architecture
 
-## Trigger
-
-The user asks to create a product or to start requirements for a new id.
-
-## Required context
-
-`agency/templates/project-template/`, `registry/projects.md`, and the name plus stack the user provides. If the name or stack is missing, ask before creating directories.
-
-## Agents
-
-- Responsible: `team-lead`
-- Supporting: `product-manager`, then `software-architect` and `security-architect` after the user accepts the requirements
+Responsible: `team-lead`. Specialists: `product-manager`, then `software-architect` and `security-architect`.
 
 ## Inputs
 
-- Project name and id
-- Users and the job to be done
-- Technology stack
-- Project type: web, mobile, API, SaaS, desktop, full-stack, or AI application
+- Working (this run): the user's name, id, stack, project type and job to be done. Ask for any that is missing before creating folders.
+- Reference (every run): `agency/templates/project-template/`
+- Reference (every run): `agency/templates/requirements.md`
+- Reference (every run): `agency/templates/architecture.md`
 
-## Steps
+Do NOT load: other projects, `.cursor/agents/` personas (use `agency/roles/`).
 
-1. Slug the id with lowercase letters, numbers, and hyphens. Stop if `registry/projects.md` already has that id.
-2. Copy `agency/templates/project-template/` to `projects/<id>/`.
-3. Fill `PROJECT.md` and `CONTEXT.md` from the answers.
-4. Register the row.
-5. Set the active project in `agency/orchestration/workflow-state.md`.
-6. Delegate requirements to `product-manager`. The artifact is `docs/requirements/requirements.md`.
-7. Stop. The user edits that file.
-8. After the user accepts it, delegate architecture to `software-architect` and the threat model to `security-architect`.
-9. Write `.icm/approvals/architecture.md` with status `pending`. Stop before planning or coding.
+## Process
+
+1. Slug the id: lowercase letters, numbers, hyphens. Stop if `projects/<id>/` exists.
+2. Copy `agency/templates/project-template/` to `projects/<id>/`. Fill `PROJECT.md` frontmatter and `CONTEXT.md`.
+3. Set `active_project:` in `agency/orchestration/workflow-state.md`. Run `python -I _tools/status.py`.
+4. Hand off requirements to `product-manager`. It writes `docs/requirements/requirements.md` and a pending `.icm/approvals/requirements.md`.
+5. Stop. **Gate: requirements.** The user edits the requirements and sets the gate.
+6. After `requirements` is `approved`, hand off architecture to `software-architect`, then the threat model to `security-architect`.
+7. Stop. **Gate: architecture.** No planning or source code before it is `approved`.
 
 ## Outputs
 
-- `projects/<id>/` from the template
-- Registry row
-- Requirements artifact
-- After acceptance, an architecture package and a pending architecture gate
+- `projects/<id>/` from the template, with `PROJECT.md` and `CONTEXT.md` filled
+- `docs/requirements/requirements.md` and `.icm/approvals/requirements.md`
+- `docs/architecture/architecture.md`, `.icm/decisions/`, and `.icm/approvals/architecture.md`
 
-## Acceptance
+## Check
 
-- The id is unique.
-- Requirements name users, scope, success measures, and open questions.
-- No source feature is implemented before the architecture gate is approved.
-
-## Approval
-
-The user accepts the requirements text, then later sets the architecture gate to `approved` before implementation.
+`python -I _tools/status.py` exits 0 and lists the new project; then the user sets each gate.

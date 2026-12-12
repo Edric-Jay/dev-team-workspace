@@ -1,25 +1,18 @@
-# Project workflow state
+---
+stage: requirements
+status: awaiting user edit
+handoff: projects/sample-inventory/.icm/handoffs/2026-12-08T054800Z-software-architect.md
+---
+# Project workflow state - where this project is now
 
-- Project: sample-inventory
-- Stage: requirements
-- Status: draft awaiting human edit
-- Handoff: .icm/handoffs/2026-12-08T054800Z-software-architect.md
+The frontmatter is the only home of this project's stage. Gate status is never copied here: open `.icm/approvals/` or the generated `registry/projects.md`.
 
-## Gates
-
-| Gate | Status | File |
-|------|--------|------|
-| Architecture | not-started | `.icm/approvals/architecture.md` |
-| Security | not-started | `.icm/approvals/security.md` |
-| Merge | not-started | `.icm/approvals/merge.md` |
-| Production | not-started | `.icm/approvals/production.md` |
+Requirements are drafted. The architecture handoff is written but blocked until the user approves the requirements gate.
 
 ## Lanes
 
-| Lane | Branch | Status |
-|------|--------|--------|
-| frontend | | idle |
-| backend | | idle |
-| database | | idle |
-
-Architecture, planning, and implementation stay idle until the user accepts the requirements and then approves the architecture gate.
+| Lane | Write directory | Branch | Status |
+|------|-----------------|--------|--------|
+| frontend | `src/frontend/` | | idle |
+| backend | `src/backend/` | | idle |
+| database | `src/db/` | | idle |

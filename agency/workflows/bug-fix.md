@@ -1,44 +1,28 @@
-# Bug fix
+# bug-fix - fix a defect with a regression test
 
-## Trigger
-
-The user reports a defect in the active project.
-
-## Required context
-
-Active project, the failing behavior, and the files or test that show it. If the project is ambiguous, ask.
-
-## Agents
-
-- Responsible: `team-lead`
-- Supporting: the lane owner for the failing layer, then `test-automation-engineer` and `evidence-collector`. `application-security-engineer` joins when the defect touches auth, data access, or input handling. `code-reviewer` reviews before merge.
+Responsible: `team-lead`. Specialists: the lane owner for the failing layer, `test-automation-engineer`, `evidence-collector`, `application-security-engineer` (auth, data access or input handling only), `code-reviewer`.
 
 ## Inputs
 
-- Expected behavior and actual behavior
-- Reproduction steps or a failing test
-- The suspected write scope
+- Working (this run): expected behavior, actual behavior, reproduction steps or a failing test
+- Reference (every run): `projects/<id>/PROJECT.md`
+- Reference (every run): `projects/<id>/docs/architecture/architecture.md`
 
-## Steps
+Do NOT load: other projects, layers the failing path does not touch.
 
-1. Record the bug as a task. Do not expand the write scope beyond the suspected layer until the failing path is confirmed.
-2. Delegate the fix to that lane owner.
-3. Add a regression test and have `evidence-collector` run it.
-4. If the bug is security-sensitive, run the security review before code review.
-5. Delegate `code-reviewer` and write a pending merge gate.
+## Process
+
+1. Record the bug as a task in `.icm/tasks/plan.md`. Keep the write scope to the suspected layer until the failing path is confirmed.
+2. Hand off the fix and a regression test to the lane owner.
+3. `evidence-collector` runs the test with `_tools/run_check.py`.
+4. Auth, data-access or input-handling bug: security review. Stop. **Gate: security.**
+5. Hand off to `code-reviewer`. Stop. **Gate: merge.**
 
 ## Outputs
 
-- The fix inside the lane write scope
-- A regression test
-- An evidence report that quotes the command
+- The fix and a regression test inside the write scope
+- `.icm/checks/*.md` and `.icm/reviews/test-report.md`
 
-## Acceptance
+## Check
 
-- The reported behavior is covered by the new or updated test.
-- The evidence report shows that test passing.
-- Unrelated projects and unrelated files are unchanged.
-
-## Approval
-
-Merge gate before merging. Security gate first when the bug touches auth, data access, or input handling.
+The regression test's check file starts with `pass`, and it failed before the fix (quoted in the test report).

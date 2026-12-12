@@ -1,40 +1,56 @@
-# Dev Team workspace
+# Dev Team workspace - how the agency works
 
-Last updated: 2026-12-08
-
-This folder is the agency. It holds one shared team and many isolated projects. The active project id in `agency/orchestration/workflow-state.md` decides which context is loaded.
+One shared team, many isolated projects. The active project in `agency/orchestration/workflow-state.md` decides which project's files are loaded.
 
 ## Layers
 
 | Layer | Where | What it holds |
-|-------|-------|----------------|
-| Agency | `.cursor/agents/`, `agency/standards/` | Shared specialists and factory rules |
-| Orchestration | `agency/orchestration/`, `agency/workflows/` | Routing, handoffs, gates, global state |
+|-------|-------|---------------|
+| Team | `.cursor/agents/`, `agency/roles/` | Specialist personas (verbatim upstream copies) and their short contracts |
+| Factory | `agency/standards/`, `agency/templates/` | Rules and templates, stable across projects |
+| Orchestration | `agency/orchestration/`, `agency/workflows/` | Routing, handoffs, the active project |
+| Tools | `_tools/` | Scripts for status, scope checks, test checks, links |
 | Project | `projects/<id>/` | Requirements, architecture, code, tasks, decisions, history |
 
-A specialist reads the active project's `CONTEXT.md`, the handoff, and the files those two name. Another project's files stay unread.
+A specialist loads its role contract, the handoff, and the paths the handoff lists. Another project's files stay unread. One step's context stays under about 8,000 tokens.
 
-## Pipeline
+## Pipeline and gates
 
-Requirements, architecture, planning, development, integration, testing, security review, code review, human approval, deployment.
+Requirements, architecture, planning, development, integration, testing, security review, code review, release.
 
-Frontend, backend, and database work may be delegated in the same chat when the plan gives them different directories. Every other step names one specialist.
+| Gate | File in `projects/<id>/.icm/approvals/` | Blocks |
+|------|------------------------------------------|--------|
+| Requirements | `requirements.md` | Architecture |
+| Architecture | `architecture.md` | Planning and code |
+| Security | `security.md` | Code review |
+| Merge | `merge.md` | Merging to the main branch |
+| Production | `production.md` | Running a production release |
 
-## Gates
+The approval file is the only home of a gate: frontmatter `status:` is `pending`, `approved` or `rejected`, and only the user changes it.
 
-The user changes `pending` to `approved` or `rejected` in the project's `.icm/` approval file. Agents do not.
+## Checks
 
-| Gate | Blocks |
-|------|--------|
-| Architecture | Planning and coding |
-| Security | Code review |
-| Merge | Merge to the main branch |
-| Production | Production release |
+Every handoff ends at one check. Script checks write `projects/<id>/.icm/checks/<name>.md`, first line `pass` or `fail: <why>`; a `fail` stops the stage. Every specialist step ends with `_tools/check_scope.py`; test, build and lint steps use `_tools/run_check.py`.
 
 ## Modes
 
-Collaborative is the default. Manual waits for a named specialist. Autonomous continues low-risk work inside the active project in the current chat. The four gates still wait for the user.
+Collaborative is the default and stops before each new stage. Manual waits for the user to name the specialist. Autonomous (and one-pass prompts) continue low-risk work in this chat without review pauses. Gates stop every mode.
 
-## Registry
+## Status: one home per fact
 
-`registry/projects.md` is the index. `registry/agent-assignments.md` maps roles to agent files. Adding a specialist means copying one file from `../agency-agents/` into `.cursor/agents/` and adding a row. The copy stays verbatim.
+| Fact | Its only home |
+|------|---------------|
+| Mode, active project | `agency/orchestration/workflow-state.md` frontmatter |
+| Project id, name, type, stack, remote | `projects/<id>/PROJECT.md` frontmatter |
+| Project stage, current handoff | `projects/<id>/.icm/workflow-state.md` frontmatter |
+| Gate status | `projects/<id>/.icm/approvals/<gate>.md` |
+| Task status | `projects/<id>/.icm/tasks/plan.md` |
+| Overview of all of the above | `registry/projects.md`, generated, never hand-edited |
+
+## Adding a specialist
+
+Copy the persona verbatim from the upstream repository, <https://github.com/msitarzewski/agency-agents>, into `.cursor/agents/`. Write its contract in `agency/roles/` and add a row to `registry/agent-assignments.md`.
+
+## Where project code lives
+
+Project code stays in this repository under `projects/<id>/` by default. A product that needs its own release cycle moves to its own repository; record the URL as `remote:` in its `PROJECT.md`, and keep its `PROJECT.md`, `CONTEXT.md` and `.icm/` here.

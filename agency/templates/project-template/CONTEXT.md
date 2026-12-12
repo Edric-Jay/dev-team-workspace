@@ -1,27 +1,30 @@
-# [Project name]
+# [Project name] - project router
 
-Last updated: YYYY-MM-DD
+Load this file only when `agency/orchestration/workflow-state.md` names this project. Stage: `.icm/workflow-state.md`. Gates: `.icm/approvals/`.
 
-Load this file only when `agency/orchestration/workflow-state.md` names this project.
+## Inputs by stage
 
-## Read for the current stage
+Paths are relative to this folder. The handoff adds the working inputs for one task.
 
-| Stage | Read |
-|-------|------|
-| Requirements | `docs/requirements/requirements.md` |
-| Architecture | `docs/requirements/requirements.md` and `docs/architecture/` |
-| Planning | `docs/architecture/architecture.md` and `.icm/approvals/architecture.md` |
-| Development | `.icm/tasks/plan.md` and the handoff |
-| Later stages | The handoff's read list |
+| Stage | Working (this run) | Reference (every run) | Gate that must be `approved` first |
+|-------|--------------------|------------------------|-------------------------------------|
+| Requirements | `docs/requirements/requirements.md` | `PROJECT.md` | none |
+| Architecture | `docs/architecture/` | `docs/requirements/requirements.md` | requirements |
+| Planning | `.icm/tasks/plan.md` | `docs/architecture/architecture.md` | architecture |
+| Development | the handoff, your task row in `.icm/tasks/plan.md` | `docs/architecture/architecture.md`, `PROJECT.md` | architecture |
+| Testing, review, release | the handoff's Inputs | `docs/requirements/requirements.md` | see `agency/workflows/` |
+
+Do NOT load: other projects, earlier handoffs, `.icm/reviews/` from earlier runs unless the handoff lists them.
 
 ## Write scope
 
-The handoff names the paths. They stay inside this project folder.
-
-## Gates
-
-`.icm/approvals/` holds architecture, security, merge, and production. Status stays `pending` until the user changes it.
+The handoff names it. It never leaves this folder. `python -I _tools/check_scope.py <handoff>` enforces it.
 
 ## Stack
 
 [Copy the stack from PROJECT.md. Do not borrow a stack from another project.]
+
+## Commands
+
+- Test: [command, run from this folder]
+- Build: [command]

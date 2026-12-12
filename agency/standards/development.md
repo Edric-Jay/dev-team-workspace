@@ -1,7 +1,5 @@
 # Development standard
 
-Last updated: 2026-12-08
-
 ## Scope
 
 - Change only the active project, and only the handoff write scope inside it.
@@ -31,4 +29,5 @@ Trunk-based. `main` stays deployable.
 
 - Add or update a test for the behavior that changed.
 - Update the project README or `docs/` when setup, usage, or the API changes.
-- Record a structural choice in `.icm/decisions/YYYY-MM-DD-title.md`.
+- Record a structural choice in `.icm/decisions/YYYY-MM-DD-title.md`, copied from `agency/templates/decision.md`.
+- Before the report, run `python -I _tools/check_scope.py <handoff>`. A change outside the write scope fails the step.

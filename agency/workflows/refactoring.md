@@ -1,43 +1,27 @@
-# Refactoring
+# refactoring - restructure code without changing behavior
 
-## Trigger
-
-The user asks to restructure code in the active project without changing behavior.
-
-## Required context
-
-Active project, the directory to restructure, and the tests that already describe the behavior.
-
-## Agents
-
-- Responsible: `team-lead`
-- Supporting: the lane owner for that directory, then `evidence-collector`. `code-reviewer` reviews the result.
+Responsible: `team-lead`. Specialists: the lane owner for the directory, `evidence-collector`, `code-reviewer`.
 
 ## Inputs
 
-- The behavior that must stay the same
-- The existing tests
-- The write scope
+- Working (this run): the directory to restructure and the behavior that must not change
+- Reference (every run): the existing tests named in `projects/<id>/CONTEXT.md`
+- Reference (every run): `projects/<id>/PROJECT.md`
 
-## Steps
+Do NOT load: other projects, directories outside the write scope.
 
-1. Confirm tests exist for the behavior. If they do not, add them before moving code.
-2. Delegate the restructure to the lane owner.
-3. Have `evidence-collector` run the same tests.
-4. Delegate `code-reviewer`.
-5. Write a pending merge gate when the result should land on the main branch.
+## Process
+
+1. Run the tests first with `_tools/run_check.py --out .icm/checks/refactor-before.md`. If the behavior has no tests, add them before moving code.
+2. Hand off the restructure to the lane owner. No new capability in the same change.
+3. Run the same tests to `.icm/checks/refactor-after.md`.
+4. Hand off to `code-reviewer`. Stop. **Gate: merge.**
 
 ## Outputs
 
-- Updated code inside the write scope
-- An evidence report comparing the same commands before and after, or the after run when no before run was captured
+- Restructured code inside the write scope
+- `.icm/checks/refactor-before.md` and `.icm/checks/refactor-after.md`
 
-## Acceptance
+## Check
 
-- Public behavior named in the task is unchanged.
-- The evidence report shows the relevant tests passing.
-- No new product capability is mixed into the change.
-
-## Approval
-
-Merge gate before merging to the main branch.
+Both check files run the same command and `refactor-after.md` starts with `pass`.

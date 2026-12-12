@@ -1,45 +1,29 @@
-# Deployment
+# deployment - prepare a release; the user runs production
 
-## Trigger
-
-The user asks to prepare or release the active project.
-
-## Required context
-
-Active project, approved merge gate, test report, and security report.
-
-## Agents
-
-- Responsible: `team-lead`
-- Supporting: `devops-automator` for the pipeline and runbook. `technical-writer` updates docs to match the release.
+Responsible: `team-lead`. Specialists: `devops-automator`, then `technical-writer`.
 
 ## Inputs
 
-- `.icm/approvals/merge.md` with status `approved`
-- `.icm/reviews/test-report.md`
-- `.icm/reviews/security-report.md`
-- Target environment
+- Working (this run): the target environment
+- Reference (every run): `projects/<id>/.icm/approvals/merge.md`
+- Reference (every run): `projects/<id>/.icm/reviews/test-report.md`
+- Reference (every run): `projects/<id>/.icm/reviews/security-report.md`
 
-## Steps
+Do NOT load: other projects, source files the release does not configure.
 
-1. Stop if the merge gate is not `approved`.
-2. Delegate `devops-automator` to write `deploy/` and CI config. The plan names the environment, the command, and the rollback.
-3. Delegate `technical-writer` for the README and runbook.
-4. Write `.icm/approvals/production.md` with status `pending`.
-5. Stop. Do not run the production command.
+## Process
+
+1. Stop if `.icm/approvals/merge.md` is not `approved`.
+2. Hand off to `devops-automator`: `deploy/`, CI, and `.icm/reviews/deployment-plan.md` naming the environment, the command and the rollback.
+3. Hand off to `technical-writer` so the README and runbook match the release.
+4. Stop. **Gate: production.** Do not run the production command; the user does, after approving.
 
 ## Outputs
 
-- `projects/<id>/deploy/`
+- `projects/<id>/deploy/` and CI config
 - `.icm/reviews/deployment-plan.md`
-- A pending production gate
+- `.icm/approvals/production.md` (pending)
 
-## Acceptance
+## Check
 
-- CI runs the tests from the testing standard.
-- Rollback is written as a command or a previous artifact.
-- Secrets are environment names, not values.
-
-## Approval
-
-The user sets the production gate to `approved` before anyone runs the production release. Preparing the files does not require that gate. Executing production does.
+CI runs the tests from `agency/standards/testing.md`, the rollback is a command or a previous artifact, and secrets appear only as variable names; the user confirms by setting the production gate.

@@ -1,14 +1,12 @@
 # Security standard
 
-Last updated: 2026-12-08
-
 ## During architecture
 
 `security-architect` writes the threat model and trust boundaries into `docs/architecture/`. Product code stays unchanged.
 
 ## During security review
 
-`application-security-engineer` reviews the changed paths and writes `.icm/reviews/security-report.md`. The write scope is that report and `.icm/approvals/security.md` with status `pending`.
+`application-security-engineer` reviews the changed paths and writes `.icm/reviews/security-report.md`. The write scope is that report and `.icm/approvals/security.md`, copied from `agency/templates/approval.md` with `status: pending`.
 
 Inspect:
 

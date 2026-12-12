@@ -1,12 +1,22 @@
-# Project registry
+# Project registry - generated, do not edit
 
-Last updated: 2026-12-08
+Written by `python -I _tools/status.py` from each project's `PROJECT.md`, `.icm/workflow-state.md` and
+`.icm/approvals/`. Edit those files, then run the script again. Paths are relative to the workspace root.
 
-Each id is unique. The path is relative to this `dev-team` folder. A separate Git remote means the product repository is not the agency repository.
+Mode: collaborative. Active project: kinsenas.
 
-| Id | Name | Stack | Path | Git remote | Stage |
-|----|------|-------|------|------------|-------|
-| sample-inventory | Sample Inventory | Next.js, TypeScript, Tailwind CSS, PostgreSQL, Prisma | `projects/sample-inventory` | none | requirements drafted |
-| inventory-management | Inventory Management | Next.js, TypeScript, Tailwind CSS, Local Storage, Framer Motion, shadcn/ui | `projects/inventory-management` | none | security review drafted |
+| Id | Name | Type | Stack | Path | Git remote | Stage | Status |
+|----|------|------|-------|------|------------|-------|--------|
+| inventory-management | Inventory Management | web | Next.js, TypeScript, Tailwind CSS, browser Local Storage, Framer Motion, shadcn/ui | `projects/inventory-management` | none | security review | drafted |
+| kinsenas (active) | Kinsenas | full-stack | Next.js App Router, TypeScript, Tailwind CSS, Radix UI, framer-motion, lucide-react, Supabase (Postgres, Auth, RLS), Vitest | `projects/kinsenas` | none | development | bug fixes and features reported; migration not yet applied |
+| sample-inventory | Sample Inventory | web | Next.js, TypeScript, Tailwind CSS, PostgreSQL, Prisma | `projects/sample-inventory` | none | requirements | awaiting user edit |
 
-Add a row only while creating that project. Do not edit another project's row.
+## Gates
+
+The approval file is the only home of a gate. A gate with no file is `not-started`.
+
+| Project | Requirements | Architecture | Security | Merge | Production |
+|---------|--------------|--------------|----------|-------|------------|
+| inventory-management | pending | approved | pending | not-started | not-started |
+| kinsenas | not-started | not-started | not-started | not-started | not-started |
+| sample-inventory | pending | not-started | not-started | not-started | not-started |

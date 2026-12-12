@@ -5,10 +5,4 @@ description: Prepares deployment files and a release plan for the active project
 
 # Deployment
 
-Follow `agency/workflows/deployment.md`.
-
-1. Stop if the merge gate is not `approved`.
-2. Delegate `devops-automator` to write `deploy/`, CI, and `.icm/reviews/deployment-plan.md`.
-3. Delegate `technical-writer` so the README matches the release.
-4. Write `.icm/approvals/production.md` with status `pending`.
-5. Do not run a production command. The user sets the production gate to `approved` first.
+Follow `agency/workflows/deployment.md`. Stop if `.icm/approvals/merge.md` is not `approved`. `devops-automator` writes `deploy/`, CI and the deployment plan; `technical-writer` updates the README. Stop at the production gate. Never run a production command.

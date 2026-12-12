@@ -1,24 +1,22 @@
-# Agent assignments
+# Agent assignments - the shared team
 
-Last updated: 2026-12-08
+Personas in `.cursor/agents/` are verbatim copies from <https://github.com/msitarzewski/agency-agents>. Every project uses this team; no project keeps a private copy. The contract in `agency/roles/` is what a step loads.
 
-These files in `.cursor/agents/` are verbatim copies from `../agency-agents`. Every project uses this team. A project does not get a private copy of a persona.
+| Role | Persona | Contract | Writes |
+|------|---------|----------|--------|
+| Coordination | `.cursor/agents/team-lead.md` (original) | the persona itself | Handoffs, state, task rows |
+| Product | `.cursor/agents/product-manager.md` | `agency/roles/product-manager.md` | Requirements |
+| Architecture | `.cursor/agents/software-architect.md` | `agency/roles/software-architect.md` | Architecture, decisions |
+| Threat model | `.cursor/agents/security-architect.md` | `agency/roles/security-architect.md` | Threat-model section |
+| Planning | `.cursor/agents/sprint-prioritizer.md` | `agency/roles/sprint-prioritizer.md` | `.icm/tasks/plan.md` |
+| Frontend | `.cursor/agents/frontend-developer.md` | `agency/roles/frontend-developer.md` | `src/frontend/` |
+| Backend | `.cursor/agents/backend-architect.md` | `agency/roles/backend-architect.md` | `src/backend/` |
+| Database | `.cursor/agents/database-optimizer.md` | `agency/roles/database-optimizer.md` | `src/db/` |
+| Test automation | `.cursor/agents/test-automation-engineer.md` | `agency/roles/test-automation-engineer.md` | `tests/` |
+| QA evidence | `.cursor/agents/evidence-collector.md` | `agency/roles/evidence-collector.md` | `.icm/checks/`, test report |
+| Security review | `.cursor/agents/application-security-engineer.md` | `agency/roles/application-security-engineer.md` | Security report |
+| Code review | `.cursor/agents/code-reviewer.md` | `agency/roles/code-reviewer.md` | Code review |
+| Documentation | `.cursor/agents/technical-writer.md` | `agency/roles/technical-writer.md` | `docs/`, README |
+| Release | `.cursor/agents/devops-automator.md` | `agency/roles/devops-automator.md` | `deploy/`, CI |
 
-| Role | Agent file | Used for |
-|------|------------|----------|
-| Coordination | `team-lead.md` | Routing, handoffs, state. Original to this workspace. |
-| Product | `product-manager.md` | Requirements |
-| Architecture | `software-architect.md` | System shape and decision records |
-| Planning | `sprint-prioritizer.md` | Task sequence after architecture approval |
-| Frontend | `frontend-developer.md` | `src/frontend/` |
-| Backend | `backend-architect.md` | `src/backend/` |
-| Database | `database-optimizer.md` | `src/db/` |
-| QA | `evidence-collector.md` | Evidence report |
-| Test automation | `test-automation-engineer.md` | `tests/` |
-| Threat model | `security-architect.md` | Architecture security section |
-| Security review | `application-security-engineer.md` | Security report |
-| Code review | `code-reviewer.md` | Merge review |
-| Release | `devops-automator.md` | `deploy/` and CI |
-| Documentation | `technical-writer.md` | `docs/` and the project README |
-
-To add a specialist, copy one file from `../agency-agents/` into `.cursor/agents/` without editing it, then add a row here.
+To add a specialist: copy its persona from upstream without editing it, write its contract in `agency/roles/`, and add a row.

@@ -1,29 +1,30 @@
-# Sample Inventory
+# Sample Inventory - project router
 
-Last updated: 2026-12-08
+Load this file only when `agency/orchestration/workflow-state.md` names this project. Stage: `.icm/workflow-state.md`. Gates: `.icm/approvals/`.
 
-Load this file only when the active project is `sample-inventory`.
+## Inputs by stage
 
-## Current stage
+Paths are relative to this folder. The handoff adds the working inputs for one task.
 
-Requirements are drafted in `docs/requirements/requirements.md`. The user edits that file before architecture starts. `docs/architecture/` has no design yet. `src/` has no application code.
+| Stage | Working (this run) | Reference (every run) | Gate that must be `approved` first |
+|-------|--------------------|------------------------|-------------------------------------|
+| Requirements | `docs/requirements/requirements.md` | `PROJECT.md` | none |
+| Architecture | `docs/architecture/` | `docs/requirements/requirements.md` | requirements |
+| Planning | `.icm/tasks/plan.md` | `docs/architecture/architecture.md` | architecture |
+| Development | the handoff, your task row in `.icm/tasks/plan.md` | `docs/architecture/architecture.md`, `PROJECT.md` | architecture |
+| Testing, review, release | the handoff's Inputs | `docs/requirements/requirements.md` | see `agency/workflows/` |
 
-## Read for the current stage
-
-| Stage | Read |
-|-------|------|
-| Requirements | `docs/requirements/requirements.md` |
-| Architecture | The edited requirements file |
-| Later stages | The handoff's read list |
+Do NOT load: other projects, earlier handoffs, `.icm/reviews/` from earlier runs unless the handoff lists them.
 
 ## Write scope
 
-The current handoff does not authorize architecture or source edits. It asks the user to edit the requirements.
-
-## Gates
-
-No gate file exists yet. The architecture gate is created when an architecture package is written, and it starts as `pending`.
+The handoff names it. It never leaves this folder. `python -I _tools/check_scope.py <handoff>` enforces it.
 
 ## Stack
 
-Next.js, TypeScript, Tailwind CSS, PostgreSQL, and Prisma. Do not import conventions from any other project.
+Next.js, TypeScript, Tailwind CSS, PostgreSQL, Prisma. No application code exists yet.
+
+## Commands
+
+- Test: none yet
+- Build: none yet
