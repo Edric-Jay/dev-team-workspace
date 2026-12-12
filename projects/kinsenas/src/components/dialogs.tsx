@@ -26,7 +26,8 @@ import type { TransactionInput } from "@/lib/domain/mutate";
 import { Badge, Button, Checkbox, Dialog, Field, Input, Label, MoneyInput, Select, Switch, TextArea } from "@/components/ui";
 import { useWorkspace } from "@/components/workspace";
 import { normalizeText, payeeSuggestions } from "@/lib/domain/search";
-import { ACCEPTED_FORMATS, detectStatementFormat, type StatementFormat, type StatementParse } from "@/lib/domain/statement-formats";
+import { ACCEPTED_FORMATS, detectStatementFormat, type StatementParse } from "@/lib/domain/statement-formats";
+import { looksLikeMariApp, MARI_APP_LABEL, parseMariAppWords } from "@/lib/domain/statement-screenshot";
 import { inDateRange, NEW_OTHER_CATEGORY, OTHER_CATEGORY_NAME, planStatementImport, type PreviewRow, type PreviewStatus, type RowChoice, type TransferLink } from "@/lib/domain/statement-import";
 import { cn } from "@/lib/utils";
 
@@ -520,9 +521,9 @@ function LimitDialog() {
 }
 
 type PdfImportState =
-  | { step: "reading" }
+  | { step: "reading"; progress?: string }
   | { step: "password"; file: File; error: string | null }
-  | { step: "ready"; format: StatementFormat; parse: StatementParse }
+  | { step: "ready"; label: string; parse: StatementParse; notes?: string[] }
   | { step: "error"; message: string };
 
 const STATUS_LABEL: Record<PreviewStatus, string> = {
@@ -649,11 +650,46 @@ function ImportDialog() {
         setPdf({ step: "error", message: `This PDF is not a statement layout Kinsenas reads. Accepted formats: ${ACCEPTED_FORMATS.join("; ")}.` });
         return;
       }
-      setPdf({ step: "ready", format, parse: format.parse(result.items) });
+      setPdf({ step: "ready", label: format.label, parse: format.parse(result.items) });
     } catch {
       if (id !== readId.current) return;
       setPassword("");
       setPdf({ step: "error", message: "The PDF reader could not start. Check your connection and pick the file again." });
+    }
+  }
+
+  /* Screenshots of the MariBank app's transaction list, read with on-device OCR. */
+  async function openScreenshots(files: File[]) {
+    const id = ++readId.current;
+    setPdf({ step: "reading", progress: "Starting the screenshot reader on this device…" });
+    try {
+      const { readScreenshots } = await import("@/lib/ocr/read-screenshot");
+      const result = await readScreenshots(files, (progress) => {
+        if (id !== readId.current) return;
+        const image = progress.images > 1 ? `screenshot ${progress.image} of ${progress.images}, ` : "";
+        setPdf({ step: "reading", progress: `Reading ${image}part ${progress.tile} of ${progress.tiles} on this device…` });
+      });
+      if (id !== readId.current) return;
+      if (!result.ok) {
+        setPdf({ step: "error", message: result.message });
+        return;
+      }
+      if (!looksLikeMariApp(result.words)) {
+        setPdf({
+          step: "error",
+          message: `This doesn't look like the MariBank app's transaction history. Screenshots are read for: ${MARI_APP_LABEL}. Crop out anything else and try again.`,
+        });
+        return;
+      }
+      const parse = parseMariAppWords(result.words);
+      const notes = [
+        parse.cancelled > 0 ? `${parse.cancelled} cancelled ${parse.cancelled === 1 ? "item" : "items"} left out` : "",
+        parse.overlap > 0 ? `${parse.overlap} ${parse.overlap === 1 ? "item" : "items"} seen in two screenshots counted once` : "",
+      ].filter(Boolean);
+      setPdf({ step: "ready", label: MARI_APP_LABEL, parse, notes });
+    } catch {
+      if (id !== readId.current) return;
+      setPdf({ step: "error", message: "The screenshot reader could not start. Pick the files again." });
     }
   }
 
@@ -724,20 +760,22 @@ function ImportDialog() {
       open
       onOpenChange={(open) => { if (!open) workspace.closeDialog(); }}
       title="Import transactions"
-      description="Kinsenas CSV, or a MariBank, BDO or GCash PDF. Read on this device; nothing is saved until you confirm."
+      description="Kinsenas CSV, a MariBank, BDO or GCash PDF, or MariBank app screenshots. Read on this device; nothing is saved until you confirm."
     >
       <div className="grid gap-3 rounded-2xl border border-dashed border-border-strong bg-surface-muted/50 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label htmlFor="csv-file">CSV or PDF file</Label>
+          <Label htmlFor="csv-file">CSV, PDF or screenshots</Label>
           <Button type="button" variant="ghost" className="h-8 px-2 text-xs" onClick={downloadSample}>Download sample CSV</Button>
         </div>
         <Input
           id="csv-file"
           type="file"
-          accept=".csv,text/csv,.pdf,application/pdf"
+          accept=".csv,text/csv,.pdf,application/pdf,image/png,image/jpeg,image/webp"
+          multiple
           className="h-auto cursor-pointer py-2 file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-primary-soft file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-primary"
           onChange={(event) => {
-            const file = event.target.files?.[0];
+            const files = Array.from(event.target.files ?? []);
+            const file = files[0];
             if (!file) return;
             const id = ++readId.current;
             setMessage(null);
@@ -747,6 +785,15 @@ function ImportDialog() {
             setRowChoices({});
             setFromDate("");
             setToDate("");
+            const isImage = (item: File) => /^image\/(png|jpeg|webp)$/.test(item.type) || /\.(png|jpe?g|webp)$/i.test(item.name);
+            if (files.every(isImage)) {
+              void openScreenshots(files);
+              return;
+            }
+            if (files.length > 1) {
+              setPdf({ step: "error", message: "Pick one CSV or PDF file, or one or more screenshots." });
+              return;
+            }
             if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
               void openPdf(file);
               return;
@@ -758,11 +805,12 @@ function ImportDialog() {
           }}
         />
         {parsed ? <Badge tone="accent" className="w-fit">Kinsenas CSV</Badge> : null}
-        {pdf?.step === "ready" ? <Badge tone="accent" className="w-fit">{pdf.format.label}</Badge> : null}
+        {pdf?.step === "ready" ? <Badge tone="accent" className="w-fit">{pdf.label}</Badge> : null}
+        {pdf?.step === "ready" && pdf.notes && pdf.notes.length > 0 ? <p className="text-xs text-muted-foreground">{pdf.notes.join(" · ")}.</p> : null}
         {pdf?.step === "reading" ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
             <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
-            Reading the PDF on this device…
+            {pdf.progress ?? "Reading the PDF on this device…"}
           </p>
         ) : null}
         {pdf?.step === "error" ? <p role="alert" className="rounded-xl bg-negative-soft px-3 py-2 text-sm text-negative">{pdf.message}</p> : null}
@@ -864,7 +912,7 @@ function ImportDialog() {
                   key={row.line}
                   className={cn(
                     "grid gap-2.5 rounded-xl border bg-surface p-3 shadow-card",
-                    missing ? "border-warning/50" : "border-border",
+                    missing || (row.check && !duplicate) ? "border-warning/50" : "border-border",
                     duplicate && "opacity-60 shadow-none",
                   )}
                 >
@@ -878,6 +926,7 @@ function ImportDialog() {
                           {statusText(row)}
                         </span>
                       </p>
+                      {row.check && !duplicate ? <p className="text-xs font-semibold text-warning">{row.check}</p> : null}
                     </div>
                     <p className={cn("amount shrink-0 text-sm font-bold", toneFor(row))}>
                       {row.type === "income" && !row.transfer ? "+" : row.type === "expense" && !row.transfer ? "−" : ""}

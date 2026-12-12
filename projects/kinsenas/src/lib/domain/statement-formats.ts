@@ -11,6 +11,8 @@ export type StatementRow = {
   amount: number;
   payee: string;
   note: string;
+  /** Set when the row was read from a screenshot and something about it should be checked by eye. */
+  check?: string;
 };
 
 export type StatementError = { line: number; message: string; text: string };
@@ -336,7 +338,11 @@ export const STATEMENT_FORMATS: StatementFormat[] = [
 ];
 
 /** Names of every format the Import dialog reads, for messages. */
-export const ACCEPTED_FORMATS = ["Kinsenas CSV", ...STATEMENT_FORMATS.map((format) => format.label)];
+export const ACCEPTED_FORMATS = [
+  "Kinsenas CSV",
+  ...STATEMENT_FORMATS.map((format) => format.label),
+  "MariBank app transaction history (screenshot)",
+];
 
 /** The format whose table header appears in the document, or null. */
 export function detectStatementFormat(items: PdfTextItem[]): StatementFormat | null {

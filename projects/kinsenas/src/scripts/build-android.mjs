@@ -7,5 +7,6 @@ function run(command, env = {}) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
+run("node scripts/copy-ocr-assets.mjs");
 run("npx next build", { KINSENAS_TARGET: "android" });
 run("npx cap sync android");

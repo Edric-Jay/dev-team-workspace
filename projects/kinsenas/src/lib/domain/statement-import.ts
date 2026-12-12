@@ -150,6 +150,26 @@ function payeeIndex(data: Data): Record<"income" | "expense", Map<string, PayeeM
   return index;
 }
 
+/**
+ * True when two payees name the same party though one is cut off or masked, as the MariBank app shows them:
+ * "SAMPLE STORE MAKATI…" against "Sample Store Makati Branch", or "JU****N B." against "Juan B.". The shorter
+ * one (at least 4 characters) must match the start of the longer, with each run of "*" standing for any text;
+ * a masked name may also be the longer one.
+ */
+export function payeesMatch(a: string, b: string): boolean {
+  const clean = (text: string) => normalizeText(text.replace(/\s*(?:\.{2,}|…)\s*$/, "")).replace(/\s+/g, " ");
+  const x = clean(a);
+  const y = clean(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const escape = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // `pattern` matches the start of `text`, each run of "*" in it standing for any text.
+  const startsLike = (pattern: string, text: string) =>
+    pattern.replace(/\*/g, "").length >= 4 && new RegExp(`^${pattern.split(/\*+/).map(escape).join(".*")}`).test(text);
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return startsLike(short, long) || (long.includes("*") && startsLike(long, short));
+}
+
 function duplicateKey(date: string, amount: number, payee: string): string {
   return `${date}|${roundMoney(amount).toFixed(2)}|${normalizeText(payee)}`;
 }
@@ -238,7 +258,18 @@ export function planStatementImport(data: Data, statement: StatementRow[], choic
       continue;
     }
     const key = duplicateKey(row.date, row.amount, row.payee);
-    const same = exact.get(key)?.find((id) => !claimed.has(id));
+    // Same date, amount and payee; failing that, a cut-off or masked payee that matches (screenshots).
+    const same =
+      exact.get(key)?.find((id) => !claimed.has(id)) ??
+      (account
+        ? (byAmount.get(roundMoney(row.amount).toFixed(2)) ?? []).find(
+            (transaction) =>
+              !claimed.has(transaction.id) &&
+              transaction.date === row.date &&
+              (transaction.accountId === account.id || transaction.destinationAccountId === account.id) &&
+              payeesMatch(transaction.payee, row.payee),
+          )?.id
+        : undefined);
     if (same) {
       claimed.add(same);
       duplicates += 1;

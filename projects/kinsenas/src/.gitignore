@@ -46,3 +46,6 @@ next-env.d.ts
 
 # sample import files (bank exports hold personal data)
 /import-samples/
+
+# on-device OCR files, copied from node_modules by scripts/copy-ocr-assets.mjs
+/public/ocr/

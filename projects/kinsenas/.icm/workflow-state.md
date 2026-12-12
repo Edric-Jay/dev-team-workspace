@@ -1,7 +1,7 @@
 ---
 stage: development
-status: import date range (From/To) reported; tests and build pass, lint at the 7-error baseline; not committed
-handoff: projects/kinsenas/.icm/handoffs/2026-12-12T140000Z-frontend-developer.md
+status: MariBank app screenshot import (on-device OCR) reported; tests and build pass, lint at the 7-error baseline, APK rebuilt; not committed
+handoff: projects/kinsenas/.icm/handoffs/2026-12-12T150000Z-frontend-developer.md
 ---
 # Project workflow state - where this project is now
 
