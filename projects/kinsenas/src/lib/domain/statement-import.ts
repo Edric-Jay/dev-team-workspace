@@ -2,6 +2,7 @@ import type { ParsedRow } from "./csv";
 import { diffDays } from "./dates";
 import { roundMoney } from "./money";
 import type { TransactionInput } from "./mutate";
+import { matchPayeeRule, ruleChoice } from "./payee-rules";
 import { normalizeText } from "./search";
 import type { StatementRow } from "./statement-formats";
 import type { Transaction, WorkspaceData } from "./types";
@@ -75,6 +76,8 @@ export type PreviewRow = StatementRow & {
   bucket: string | null;
   /** True when the category came from an earlier transaction with the same payee. */
   suggested: boolean;
+  /** The payee rule's text when a payee rule chose the category or bucket. */
+  rule?: string;
   /** True when the row is a transfer: money out goes to the other account, money in comes from it. */
   transfer: boolean;
   otherAccountId: string | null;
@@ -104,7 +107,7 @@ export type StatementImportPlan = {
 };
 
 type Data = Pick<WorkspaceData, "accounts" | "categories" | "buckets" | "transactions"> &
-  Partial<Pick<WorkspaceData, "splits" | "billPayments">>;
+  Partial<Pick<WorkspaceData, "splits" | "billPayments" | "payeeRules">>;
 
 type PayeeMatch = { categoryId: string | null; bucketId: string | null };
 
@@ -363,11 +366,16 @@ export function planStatementImport(data: Data, statement: StatementRow[], choic
     const matchCategory = categoryName(row.type, match?.categoryId ?? null) ? (match?.categoryId ?? null) : null;
     const matchBucket = row.type === "expense" && nameOf(data.buckets, match?.bucketId ?? null) ? (match?.bucketId ?? null) : null;
     const suggestedPair = Boolean(matchCategory && (row.type === "income" || matchBucket));
-    let categoryId = suggestedPair ? matchCategory : row.type === "income" ? choices.incomeCategoryId : choices.expenseCategoryId;
-    let bucketId = row.type === "expense" ? (suggestedPair ? matchBucket : choices.expenseBucketId) : null;
+    // A payee rule comes first; what it leaves open comes from the earlier payee, then the defaults.
+    const rule = matchPayeeRule(data.payeeRules, row.type, row.payee);
+    const fromRule = ruleChoice(data, rule);
+    let categoryId =
+      fromRule.categoryId ?? (suggestedPair ? matchCategory : row.type === "income" ? choices.incomeCategoryId : choices.expenseCategoryId);
+    let bucketId = row.type === "expense" ? fromRule.bucketId ?? (suggestedPair ? matchBucket : choices.expenseBucketId) : null;
     if (own?.categoryId !== undefined) categoryId = own.categoryId;
     if (own?.bucketId !== undefined && row.type === "expense") bucketId = own.bucketId;
-    const suggested = suggestedPair && categoryId === matchCategory && bucketId === matchBucket;
+    const ruled = Boolean(rule && ((fromRule.categoryId && categoryId === fromRule.categoryId) || (fromRule.bucketId && bucketId === fromRule.bucketId)));
+    const suggested = !ruled && suggestedPair && categoryId === matchCategory && bucketId === matchBucket;
     const category = categoryName(row.type, categoryId);
     const bucket = row.type === "expense" ? nameOf(data.buckets, bucketId) : null;
     const complete = Boolean(account && category && (row.type === "income" || bucket));
@@ -377,7 +385,7 @@ export function planStatementImport(data: Data, statement: StatementRow[], choic
       continue;
     }
     if (categoryId === NEW_OTHER_CATEGORY) createOther[row.type] = true;
-    preview.push({ ...row, status: "ready", categoryId, bucketId, category, bucket, suggested, ...noTransfer, pair });
+    preview.push({ ...row, status: "ready", categoryId, bucketId, category, bucket, suggested, ...(ruled ? { rule: rule!.pattern } : {}), ...noTransfer, pair });
     rows.push({
       date: row.date,
       type: row.type,

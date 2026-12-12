@@ -1,7 +1,7 @@
 ---
 stage: development
-status: receipt scanner (on-device OCR, confirm before adding) reported; tests and build pass, lint at the 7-error baseline, APK rebuilt; not committed
-handoff: projects/kinsenas/.icm/handoffs/2026-12-12T160000Z-frontend-developer.md
+status: bill reminders, share to Kinsenas and payee rules reported; tests and build pass, lint at the 7-error baseline, APK rebuilt; payee_rules migration written, not applied; not committed
+handoff: projects/kinsenas/.icm/handoffs/2026-12-12T170000Z-frontend-developer.md
 ---
 # Project workflow state - where this project is now
 

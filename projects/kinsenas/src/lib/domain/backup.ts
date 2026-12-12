@@ -56,6 +56,10 @@ export function parseBackup(text: string): ParsedBackup {
     if (!(data[table] as unknown[]).every(isObject)) return { ok: false, error: `The backup's ${table} list is damaged.` };
   }
   if (!(data.paydays as unknown[]).every((value) => typeof value === "string")) return { ok: false, error: "The backup's paydays are damaged." };
+  // Payee rules came later: optional, so older backups still read.
+  if (data.payeeRules !== undefined && (!Array.isArray(data.payeeRules) || !data.payeeRules.every(isObject))) {
+    return { ok: false, error: "The backup's payeeRules list is damaged." };
+  }
   return { ok: true, backup: { app: BACKUP_APP, version: BACKUP_VERSION, exportedAt: String(raw.exportedAt ?? ""), data: data as unknown as WorkspaceData } };
 }
 
@@ -173,6 +177,13 @@ export function planRestore(current: WorkspaceData, backup: Backup, newId: () =>
       .sort((a, b) => (a.status === "paid" ? 0 : 1) - (b.status === "paid" ? 0 : 1))
       .map((item) => ({ ...item, id: map(item.id), billId: map(item.billId), transactionId: mapOrNull(item.transactionId) })),
     plans: source.plans.map((item) => ({ ...item })),
+    payeeRules: (source.payeeRules ?? []).map((item) => ({
+      id: map(item.id),
+      pattern: String(item.pattern ?? ""),
+      kind: item.kind === "income" ? "income" : "expense",
+      categoryId: mapOrNull(item.categoryId),
+      bucketId: item.kind === "income" ? null : mapOrNull(item.bucketId),
+    })),
   };
 
   // Every reference must point at a row the restore creates or an existing category or bucket.
@@ -194,6 +205,7 @@ export function planRestore(current: WorkspaceData, backup: Backup, newId: () =>
     ...inserts.bills.flatMap((item) => [item.accountId, item.categoryId, item.bucketId]),
     ...inserts.billPayments.flatMap((item) => [item.billId, item.transactionId]),
     ...inserts.bucketSettings.map((item) => item.bucketId),
+    ...(inserts.payeeRules ?? []).flatMap((item) => [item.categoryId, item.bucketId]),
   ].filter((value): value is string => Boolean(value));
   if (refs.some((ref) => !created.has(ref) || !known.has(ref))) {
     return { ok: false, error: "The backup refers to records it does not contain. Nothing was restored." };
@@ -201,6 +213,7 @@ export function planRestore(current: WorkspaceData, backup: Backup, newId: () =>
 
   const data: WorkspaceData = {
     ...inserts,
+    ...(current.payeeRulesUnavailable ? { payeeRules: [], payeeRulesUnavailable: true } : {}),
     categories: [...current.categories, ...inserts.categories],
     buckets: [...current.buckets, ...inserts.buckets],
   };

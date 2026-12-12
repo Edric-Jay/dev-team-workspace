@@ -159,6 +159,11 @@ export function unpaidOverdue(bill: Bill, ledger: BillLedger, today: string): st
   return occurrenceDates(bill, bill.firstDueDate, addDays(today, -1)).filter(openFilter(bill, ledger));
 }
 
+/** Due dates from `from` to `to` (inclusive) that still need money. */
+export function openDueDates(bill: Bill, ledger: BillLedger, from: string, to: string): string[] {
+  return occurrenceDates(bill, from, to).filter(openFilter(bill, ledger));
+}
+
 export function dueWithin30Days(bill: Bill, ledger: BillLedger, today: string): string[] {
   return occurrenceDates(bill, today, addDays(today, 30)).filter(openFilter(bill, ledger));
 }

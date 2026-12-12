@@ -25,6 +25,7 @@ import { useEffect, useRef, useState } from "react";
 import { activeAccounts } from "@/lib/domain/ledger";
 import { Button, Menu, MenuItem, MenuSeparator, Sheet, SheetRow } from "@/components/ui";
 import { DialogHost } from "@/components/dialogs";
+import { NativeBridge } from "@/components/native-bridge";
 import { useWorkspace, type DialogRequest } from "@/components/workspace";
 import { dueSoonCount } from "@/lib/domain/bills";
 import { todayISO } from "@/lib/domain/dates";
@@ -197,6 +198,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           ))}
         </Sheet>
         <DialogHost />
+        <NativeBridge />
       </div>
     </div>
   );

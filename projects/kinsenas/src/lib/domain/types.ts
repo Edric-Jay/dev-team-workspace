@@ -164,6 +164,18 @@ export type SavingsGoal = {
   targetDate: string | null;
 };
 
+/**
+ * "When the payee contains `pattern`, use this category and bucket." Applies to one kind (income or expense);
+ * the longest matching pattern wins. Either the category or the bucket may be left to the usual choice.
+ */
+export type PayeeRule = {
+  id: string;
+  pattern: string;
+  kind: CategoryKind;
+  categoryId: string | null;
+  bucketId: string | null;
+};
+
 export type WorkspaceData = {
   currency: string;
   paydays: string[];
@@ -178,6 +190,10 @@ export type WorkspaceData = {
   billPayments: BillPayment[];
   plans: PaydayPlan[];
   goals: SavingsGoal[];
+  /** Optional so older backups and fixtures stay valid; read with `data.payeeRules ?? []`. */
+  payeeRules?: PayeeRule[];
+  /** Set when the database has no payee_rules table yet (its migration is not applied). */
+  payeeRulesUnavailable?: boolean;
 };
 
 export function emptyWorkspace(currency = "PHP"): WorkspaceData {

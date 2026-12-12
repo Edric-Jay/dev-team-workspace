@@ -285,5 +285,9 @@ export function buildFilledSample(today = todayISO()): WorkspaceData {
         targetDate: addDays(today, 120),
       },
     ],
+    payeeRules: [
+      { id: "rule-grab", pattern: "Grab", kind: "expense", categoryId: "cat-transport", bucketId: needs },
+      { id: "rule-coffee", pattern: "Coffee", kind: "expense", categoryId: "cat-dining", bucketId: wants },
+    ],
   };
 }

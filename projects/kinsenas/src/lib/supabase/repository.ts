@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ParsedRow } from "@/lib/domain/csv";
 import { categoryKindFor, normalizeSchedule, type BillInput, type TransactionInput } from "@/lib/domain/mutate";
 import { periodContaining } from "@/lib/domain/periods";
+import { normalizeRuleInput, type PayeeRuleInput } from "@/lib/domain/payee-rules";
 import { SHARE_BUCKETS, shareLimits } from "@/lib/domain/plan";
 import {
   SEEDED_CATEGORIES,
@@ -11,6 +12,7 @@ import {
   type BillUnit,
   type CategoryKind,
   type PaydayPlan,
+  type PayeeRule,
   type WorkspaceData,
 } from "@/lib/domain/types";
 
@@ -35,6 +37,46 @@ function throwIf(error: { message: string } | null) {
   if (error) throw new Error(error.message);
 }
 
+/** True when an error says the payee_rules table does not exist yet (its migration is not applied). */
+function missingTable(error: { message: string; code?: string } | null): boolean {
+  if (!error) return false;
+  if (error.code === "42P01" || error.code === "PGRST205") return true;
+  return /payee_rules/.test(error.message) && /(does not exist|could not find|schema cache)/i.test(error.message);
+}
+
+/** Payee rules, or unavailable when the table is missing; any other error is thrown. */
+async function loadPayeeRules(supabase: SupabaseClient): Promise<{ rules: PayeeRule[]; unavailable: boolean }> {
+  const result = await supabase.from("payee_rules").select("*").order("created_at");
+  if (missingTable(result.error)) return { rules: [], unavailable: true };
+  throwIf(result.error);
+  return {
+    unavailable: false,
+    rules: ((result.data ?? []) as Row[]).map((row) => ({
+      id: asString(row.id),
+      pattern: asString(row.pattern),
+      kind: (row.kind === "income" ? "income" : "expense") as CategoryKind,
+      categoryId: row.category_id ? asString(row.category_id) : null,
+      bucketId: row.bucket_id ? asString(row.bucket_id) : null,
+    })),
+  };
+}
+
+export async function savePayeeRuleRemote(supabase: SupabaseClient, input: PayeeRuleInput) {
+  const userId = await requireUserId(supabase);
+  const clean = normalizeRuleInput(input);
+  const row = { pattern: clean.pattern, kind: clean.kind, category_id: clean.categoryId, bucket_id: clean.bucketId };
+  const result = clean.id
+    ? await supabase.from("payee_rules").update(row).eq("id", clean.id).eq("user_id", userId)
+    : await supabase.from("payee_rules").insert({ ...row, user_id: userId });
+  if (result.error && /duplicate|unique/i.test(result.error.message)) throw new Error("A rule for this payee text already exists.");
+  throwIf(result.error);
+}
+
+export async function deletePayeeRuleRemote(supabase: SupabaseClient, ruleId: string) {
+  const userId = await requireUserId(supabase);
+  throwIf((await supabase.from("payee_rules").delete().eq("id", ruleId).eq("user_id", userId)).error);
+}
+
 export async function loadWorkspace(supabase: SupabaseClient): Promise<WorkspaceData> {
   const userId = await requireUserId(supabase);
   const profile = await supabase.from("profiles").select("user_id, currency, currency_locked").eq("user_id", userId).maybeSingle();
@@ -51,8 +93,8 @@ export async function loadWorkspace(supabase: SupabaseClient): Promise<Workspace
     if (shareBuckets.error && !shareBuckets.error.message.toLowerCase().includes("duplicate")) throw new Error(shareBuckets.error.message);
   }
 
-  const [accounts, categories, paydays, buckets, settings, goals, transactions, splits, saved, bills, payments, plans] =
-    await Promise.all([
+  const [rules, [accounts, categories, paydays, buckets, settings, goals, transactions, splits, saved, bills, payments, plans]] =
+    await Promise.all([loadPayeeRules(supabase), Promise.all([
       supabase.from("accounts").select("*").order("name"),
       supabase.from("categories").select("*").order("name"),
       supabase.from("payday_dates").select("payday_date").order("payday_date"),
@@ -65,7 +107,7 @@ export async function loadWorkspace(supabase: SupabaseClient): Promise<Workspace
       supabase.from("bills").select("*").order("name"),
       supabase.from("bill_payments").select("*"),
       supabase.from("payday_plans").select("*"),
-    ]);
+    ])]);
   for (const result of [accounts, categories, paydays, buckets, settings, goals, transactions, splits, saved, bills, payments, plans]) {
     throwIf(result.error);
   }
@@ -177,6 +219,8 @@ export async function loadWorkspace(supabase: SupabaseClient): Promise<Workspace
       periodStart: asString(row.period_start),
       plannedTakeHome: asNumber(row.planned_take_home),
     })),
+    payeeRules: rules.rules,
+    ...(rules.unavailable ? { payeeRulesUnavailable: true } : {}),
   };
 }
 
@@ -574,4 +618,13 @@ export async function restoreBackupRemote(supabase: SupabaseClient, inserts: Wor
     payday_plans: inserts.plans.map((row) => ({ period_start: row.periodStart, planned_take_home: money(row.plannedTakeHome) })),
   };
   throwIf((await supabase.rpc("restore_backup", { payload })).error);
+  // Payee rules are not part of the restore function; added after it, when the table exists.
+  const rules = inserts.payeeRules ?? [];
+  if (rules.length > 0) {
+    const userId = await requireUserId(supabase);
+    const result = await supabase.from("payee_rules").insert(
+      rules.map((rule) => ({ id: rule.id, user_id: userId, pattern: rule.pattern, kind: rule.kind, category_id: rule.categoryId, bucket_id: rule.bucketId })),
+    );
+    if (!missingTable(result.error)) throwIf(result.error);
+  }
 }

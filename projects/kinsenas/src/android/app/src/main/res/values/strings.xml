@@ -4,4 +4,5 @@
     <string name="title_activity_main">Kinsenas</string>
     <string name="package_name">app.kinsenas</string>
     <string name="custom_url_scheme">app.kinsenas</string>
+    <string name="share_label">Kinsenas</string>
 </resources>

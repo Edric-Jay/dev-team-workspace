@@ -31,6 +31,7 @@ import {
   type TransactionInput,
 } from "@/lib/domain/mutate";
 import { resolveSelectedPeriod } from "@/lib/domain/periods";
+import { deletePayeeRule as deletePayeeRuleLocal, savePayeeRule as savePayeeRuleLocal, type PayeeRuleInput } from "@/lib/domain/payee-rules";
 import { buildEmptySample, buildFilledSample } from "@/lib/domain/sample";
 import type { AccountType, CategoryKind, PaydayPlan, Period, WorkspaceData } from "@/lib/domain/types";
 import { createBrowserSupabase } from "@/lib/supabase/browser";
@@ -39,6 +40,8 @@ import {
   archiveCategoryRemote,
   deleteBillRemote,
   deleteSavedExpenseRemote,
+  deletePayeeRuleRemote,
+  savePayeeRuleRemote,
   deleteTransactionRemote,
   importRowsRemote,
   linkBillPaymentRemote,
@@ -81,13 +84,14 @@ export function authErrorMessage(error: { message: string; status?: number; code
 const PERIOD_KEY = "kinsenas-period";
 
 export type DialogRequest =
-  | { kind: "expense"; scan?: boolean }
+  | { kind: "expense"; scan?: boolean; file?: File }
   | { kind: "income" }
   | { kind: "transfer" }
   | { kind: "account" }
   | { kind: "schedule"; year?: number; month?: number }
   | { kind: "limit" }
-  | { kind: "import" }
+  | { kind: "import"; files?: File[] }
+  | { kind: "shared"; files: File[] }
   | { kind: "bill"; id?: string }
   | { kind: "transaction"; id: string }
   | { kind: "goal"; id?: string }
@@ -146,6 +150,8 @@ type WorkspaceValue = {
   saveTransaction: (input: TransactionInput, existingId?: string) => Promise<ActionResult>;
   deleteTransaction: (id: string) => Promise<ActionResult>;
   deleteSavedExpense: (id: string) => Promise<ActionResult>;
+  savePayeeRule: (input: PayeeRuleInput) => Promise<ActionResult>;
+  deletePayeeRule: (id: string) => Promise<ActionResult>;
   saveBill: (input: BillInput) => Promise<ActionResult>;
   deleteBill: (id: string) => Promise<ActionResult>;
   linkBillPayment: (input: { billId: string; occurrenceDate: string; transactionId: string; periodStart: string }) => Promise<ActionResult>;
@@ -442,6 +448,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         ),
       deleteTransaction: (id) => commit((current) => deleteTransactionLocal(current, id), async () => deleteTransactionRemote(supabase(), id)),
       deleteSavedExpense: (id) => commit((current) => deleteSavedLocal(current, id), async () => deleteSavedExpenseRemote(supabase(), id)),
+      savePayeeRule: (input) =>
+        commit(
+          (current) => savePayeeRuleLocal(current, input),
+          async () => {
+            // The same checks as sample mode, before the database is asked.
+            const checked = savePayeeRuleLocal(dataRef.current!, input);
+            if (!checked.ok) throw new Error(checked.error);
+            await savePayeeRuleRemote(supabase(), input);
+          },
+        ),
+      deletePayeeRule: (id) => commit((current) => deletePayeeRuleLocal(current, id), async () => deletePayeeRuleRemote(supabase(), id)),
       saveBill: (input) => commit((current) => saveBillLocal(current, input), async () => saveBillRemote(supabase(), input)),
       deleteBill: (id) => commit((current) => deleteBillLocal(current, id), async () => deleteBillRemote(supabase(), id)),
       linkBillPayment: (input) => commit((current) => linkBillLocal(current, input), async () => linkBillPaymentRemote(supabase(), input)),

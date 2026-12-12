@@ -25,6 +25,7 @@ import { canSaveTransaction, leftToAssign } from "@/lib/domain/validation";
 import type { TransactionInput } from "@/lib/domain/mutate";
 import { Badge, Button, buttonVariants, Checkbox, Dialog, Field, Input, Label, MoneyInput, Select, Switch, TextArea } from "@/components/ui";
 import { matchKnownPayee, readReceipt } from "@/lib/domain/receipt";
+import { matchPayeeRule, ruleChoice } from "@/lib/domain/payee-rules";
 import { useWorkspace } from "@/components/workspace";
 import { normalizeText, payeeSuggestions } from "@/lib/domain/search";
 import { ACCEPTED_FORMATS, detectStatementFormat, type StatementParse } from "@/lib/domain/statement-formats";
@@ -44,21 +45,59 @@ export function DialogHost() {
   const { dialog } = useWorkspace();
   if (!dialog) return null;
   if (dialog.kind === "expense" || dialog.kind === "income" || dialog.kind === "transfer" || dialog.kind === "transaction") {
-    const key = dialog.kind === "transaction" ? dialog.id : dialog.kind;
+    const key = dialog.kind === "transaction" ? dialog.id : dialog.kind === "expense" && dialog.file ? `receipt-${fileKey([dialog.file])}` : dialog.kind;
     return <TransactionDialog key={key} dialog={dialog} />;
   }
   if (dialog.kind === "schedule") return <ScheduleDialog />;
   if (dialog.kind === "account") return <AccountDialog />;
   if (dialog.kind === "limit") return <LimitDialog />;
-  if (dialog.kind === "import") return <ImportDialog />;
+  if (dialog.kind === "import") return <ImportDialog key={dialog.files ? fileKey(dialog.files) : "import"} files={dialog.files} />;
+  if (dialog.kind === "shared") return <SharedDialog key={fileKey(dialog.files)} files={dialog.files} />;
   if (dialog.kind === "bill") return <BillDialog key={dialog.id ?? "new"} billId={dialog.id} />;
   if (dialog.kind === "goal") return <GoalDialog goalId={dialog.id} />;
   if (dialog.kind === "link-bill") return <LinkBillDialog billId={dialog.billId} occurrenceDate={dialog.occurrenceDate} />;
   return null;
 }
 
+/** Tells shared files apart, so sharing again opens a fresh dialog. */
+function fileKey(files: File[]): string {
+  return files.map((file) => `${file.name}:${file.size}:${file.lastModified}`).join("|");
+}
+
+/** Images shared to Kinsenas: one receipt for an expense, or bank app screenshots to import. */
+function SharedDialog({ files }: { files: File[] }) {
+  const workspace = useWorkspace();
+  const [urls] = useState(() => files.slice(0, 6).map((file) => URL.createObjectURL(file)));
+  useEffect(() => () => urls.forEach((url) => URL.revokeObjectURL(url)), [urls]);
+  const one = files.length === 1;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => { if (!open) workspace.closeDialog(); }}
+      title="What did you share?"
+      description={one ? "Kinsenas reads it on this device. Nothing is saved until you confirm." : `${files.length} images. Kinsenas reads them on this device. Nothing is saved until you confirm.`}
+    >
+      <div className="flex flex-wrap gap-2" aria-hidden="true">
+        {urls.map((url) => (
+          // eslint-disable-next-line @next/next/no-img-element -- a local object URL, not an optimisable image
+          <img key={url} src={url} alt="" className="h-24 w-16 rounded-lg border border-border object-cover" />
+        ))}
+      </div>
+      <div className="grid gap-2">
+        <Button type="button" disabled={!one} onClick={() => workspace.openDialog({ kind: "expense", scan: true, file: files[0] })}>
+          <ScanLine aria-hidden="true" /> A receipt: add it as an expense
+        </Button>
+        {one ? null : <p className="-mt-1 text-xs text-muted-foreground">Share one receipt photo at a time.</p>}
+        <Button type="button" variant="outline" onClick={() => workspace.openDialog({ kind: "import", files })}>
+          <ImageUp aria-hidden="true" /> MariBank app screenshots: import transactions
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
 type TransactionDialogRequest =
-  | { kind: "expense"; scan?: boolean }
+  | { kind: "expense"; scan?: boolean; file?: File }
   | { kind: "income" | "transfer" }
   | { kind: "transaction"; id: string };
 
@@ -99,13 +138,24 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
   const [touched, setTouched] = useState({ category: Boolean(existing), bucket: Boolean(existing) });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [scanOpen, setScanOpen] = useState(dialog.kind === "expense" && dialog.scan === true);
+  const [ruleUsed, setRuleUsed] = useState<string | null>(null);
+  const sharedReceipt = dialog.kind === "expense" ? dialog.file : undefined;
+  const [scanOpen, setScanOpen] = useState(dialog.kind === "expense" && (dialog.scan === true || Boolean(sharedReceipt)));
   const [receipt, setReceipt] = useState<ReceiptState | null>(null);
   // A new expense filled from a receipt is reviewed on a summary before it is added.
   const [confirming, setConfirming] = useState(false);
   const receiptReadId = useRef(0);
   const photo = receipt?.photo;
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
+  const receiptStarted = useRef(false);
+  const hasData = Boolean(data);
+  useEffect(() => {
+    if (!sharedReceipt || !hasData || receiptStarted.current) return;
+    receiptStarted.current = true;
+    // A receipt shared to Kinsenas is read as if picked here, once the form has rendered.
+    void Promise.resolve().then(() => scanReceipt(sharedReceipt));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once for the shared photo
+  }, [sharedReceipt, hasData]);
   if (!data) return null;
 
   const parsedAmount = parseMoneyInput(amount) ?? 0;
@@ -117,12 +167,17 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
   function changePayee(value: string) {
     setPayee(value);
     if (type === "transfer") return;
+    // A payee rule comes first; what it leaves open comes from the earlier payee. Hand-picked fields stay.
+    const rule = matchPayeeRule(data!.payeeRules, categoryKind, value);
+    const fromRule = ruleChoice(data!, rule);
+    setRuleUsed(rule && (fromRule.categoryId || fromRule.bucketId) ? rule.pattern : null);
     const match = payeeSuggestions(data!, type, value, 50).find((item) => normalizeText(item.payee) === normalizeText(value));
-    if (!match) return;
-    if (!touched.category && match.categoryId && data!.categories.some((item) => item.id === match.categoryId && item.kind === categoryKind)) {
-      setCategoryId(match.categoryId);
-    }
-    if (type === "expense" && !touched.bucket && match.bucketId) setBucketId(match.bucketId);
+    const matchCategory =
+      match?.categoryId && data!.categories.some((item) => item.id === match.categoryId && item.kind === categoryKind) ? match.categoryId : null;
+    const nextCategory = fromRule.categoryId ?? matchCategory;
+    const nextBucket = type === "expense" ? fromRule.bucketId ?? match?.bucketId ?? null : null;
+    if (!touched.category && nextCategory) setCategoryId(nextCategory);
+    if (type === "expense" && !touched.bucket && nextBucket) setBucketId(nextBucket);
   }
 
   function changeType(next: TxType) {
@@ -408,6 +463,7 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
           onChange={(event) => changePayee(event.target.value)}
         />
         {flag("payee")}
+        {ruleUsed && !(touched.category && touched.bucket) ? <p className="text-xs text-primary">Filled in by the payee rule “{ruleUsed}”. Anything you pick yourself stays.</p> : null}
         {suggestions.length > 0 ? (
           <datalist id={`${formId}-payees`}>
             {suggestions.map((item) => <option key={item.payee} value={item.payee} />)}
@@ -701,9 +757,19 @@ const STATUS_LABEL: Record<PreviewStatus, string> = {
   "needs-account": "Needs an account",
 };
 
-function ImportDialog() {
+function ImportDialog({ files: sharedFiles }: { files?: File[] }) {
   const workspace = useWorkspace();
   const data = workspace.data;
+  const [shared] = useState(sharedFiles && sharedFiles.length > 0 ? sharedFiles : null);
+  const sharedRead = useRef(false);
+  const hasData = Boolean(data);
+  useEffect(() => {
+    if (!shared || !hasData || sharedRead.current) return;
+    sharedRead.current = true;
+    // Files shared to Kinsenas open as if picked here, once the dialog has rendered.
+    void Promise.resolve().then(() => pickFiles(shared));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once for the shared files
+  }, [shared, hasData]);
   const [parsed, setParsed] = useState<ReturnType<typeof parseCsvImport> | null>(null);
   const [pdf, setPdf] = useState<PdfImportState | null>(null);
   /* Only for opening a protected PDF in this dialog: kept in memory, cleared once the file opens. */
@@ -861,6 +927,37 @@ function ImportDialog() {
     }
   }
 
+  /** Reads the files picked here or shared to Kinsenas. */
+  function pickFiles(files: File[]) {
+    const file = files[0];
+    if (!file) return;
+    const id = ++readId.current;
+    setMessage(null);
+    setParsed(null);
+    setPdf(null);
+    setPassword("");
+    setRowChoices({});
+    setFromDate("");
+    setToDate("");
+    const isImage = (item: File) => /^image\/(png|jpeg|webp)$/.test(item.type) || /\.(png|jpe?g|webp)$/i.test(item.name);
+    if (files.every(isImage)) {
+      void openScreenshots(files);
+      return;
+    }
+    if (files.length > 1) {
+      setPdf({ step: "error", message: "Pick one CSV or PDF file, or one or more screenshots." });
+      return;
+    }
+    if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+      void openPdf(file);
+      return;
+    }
+    void file.text().then((text) => {
+      if (id !== readId.current) return;
+      setParsed(parseCsvImport(text, { accounts: data!.accounts, categories: data!.categories, buckets: data!.buckets }));
+    });
+  }
+
   async function confirmStatement(rows: ParsedRow[], links: TransferLink[], createOther: { income: boolean; expense: boolean }) {
     setSaving(true);
     for (const kind of ["income", "expense"] as const) {
@@ -918,6 +1015,7 @@ function ImportDialog() {
   const statusText = (row: PreviewRow) => {
     if (row.linked) return "Ready · linked transfer";
     if (row.status === "duplicate" && row.pair?.kind === "saved-transfer") return `Already saved as a transfer with ${row.pair.account}`;
+    if (row.status === "ready" && row.rule) return `Ready · rule “${row.rule}”`;
     if (row.status === "ready" && row.suggested) return "Ready · earlier payee";
     return STATUS_LABEL[row.status];
   };
@@ -941,37 +1039,9 @@ function ImportDialog() {
           accept=".csv,text/csv,.pdf,application/pdf,image/png,image/jpeg,image/webp"
           multiple
           className="h-auto cursor-pointer py-2 file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-primary-soft file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-primary"
-          onChange={(event) => {
-            const files = Array.from(event.target.files ?? []);
-            const file = files[0];
-            if (!file) return;
-            const id = ++readId.current;
-            setMessage(null);
-            setParsed(null);
-            setPdf(null);
-            setPassword("");
-            setRowChoices({});
-            setFromDate("");
-            setToDate("");
-            const isImage = (item: File) => /^image\/(png|jpeg|webp)$/.test(item.type) || /\.(png|jpe?g|webp)$/i.test(item.name);
-            if (files.every(isImage)) {
-              void openScreenshots(files);
-              return;
-            }
-            if (files.length > 1) {
-              setPdf({ step: "error", message: "Pick one CSV or PDF file, or one or more screenshots." });
-              return;
-            }
-            if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
-              void openPdf(file);
-              return;
-            }
-            void file.text().then((text) => {
-              if (id !== readId.current) return;
-              setParsed(parseCsvImport(text, { accounts: data.accounts, categories: data.categories, buckets: data.buckets }));
-            });
-          }}
+          onChange={(event) => pickFiles(Array.from(event.target.files ?? []))}
         />
+        {shared ? <p className="text-xs text-muted-foreground">Shared to Kinsenas: {shared.map((file) => file.name).join(", ")}</p> : null}
         {parsed ? <Badge tone="accent" className="w-fit">Kinsenas CSV</Badge> : null}
         {pdf?.step === "ready" ? <Badge tone="accent" className="w-fit">{pdf.label}</Badge> : null}
         {pdf?.step === "ready" && pdf.notes && pdf.notes.length > 0 ? <p className="text-xs text-muted-foreground">{pdf.notes.join(" · ")}.</p> : null}

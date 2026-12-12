@@ -35,6 +35,8 @@ import { CategoryBreakdownCard, TakeHomeCard } from "@/components/reports";
 import { BillCalendar } from "@/components/bill-calendar";
 import { BackupActions } from "@/components/backup";
 import { InstallAppButton } from "@/components/pwa";
+import { PayeeRulesCard } from "@/components/payee-rules-card";
+import { RemindersCard } from "@/components/reminders-card";
 import {
   Badge,
   Button,
@@ -1147,6 +1149,8 @@ export function SettingsScreen() {
             </Card>
             <CategoryList data={data} kind="income" />
             <CategoryList data={data} kind="expense" />
+            <PayeeRulesCard data={data} />
+            <RemindersCard data={data} />
             <Card aria-labelledby="data-title">
               <SectionTitle id="data-title">Data</SectionTitle>
               <p className="mt-0.5 text-xs text-muted-foreground">CSV columns:</p>
