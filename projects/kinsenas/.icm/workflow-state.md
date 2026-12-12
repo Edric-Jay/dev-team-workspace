@@ -1,7 +1,7 @@
 ---
 stage: development
-status: PWA and Android debug APK reported; APK not tested on a device; migrations not applied
-handoff: projects/kinsenas/.icm/handoffs/2026-12-12T120000Z-frontend-developer.md
+status: animations smoothed (dialog jump fixed, exit animations added); tests and build pass, lint at the 7-error baseline
+handoff: projects/kinsenas/.icm/handoffs/2026-12-12T130000Z-frontend-developer.md
 ---
 # Project workflow state - where this project is now
 

@@ -1,5 +1,6 @@
 import { isValidISODate } from "./dates";
 import { roundMoney } from "./money";
+import { ACCEPTED_FORMATS } from "./statement-formats";
 import type { TxType } from "./types";
 
 export const CSV_HEADER = [
@@ -109,6 +110,7 @@ export function parseCsvImport(text: string, lookup: CsvLookup): CsvParseResult 
   const header = table[0].map((cell) => cell.trim());
   if (header.length !== CSV_HEADER.length || header.some((cell, index) => cell !== CSV_HEADER[index])) {
     errors.push({ row: 1, message: `Header must be ${CSV_HEADER.join(",")}.` });
+    errors.push({ row: 1, message: `Kinsenas reads these formats: ${ACCEPTED_FORMATS.join("; ")}.` });
   }
   if (table.length === 1) {
     errors.push({ row: 1, message: "The file has no data rows." });

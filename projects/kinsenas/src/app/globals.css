@@ -1,65 +1,91 @@
 @import "tailwindcss";
 
+/*
+ * Kinsenas design tokens. Ink and indigo surfaces with a mango highlight for paydays.
+ * Light mode sits on warm paper, dark mode on deep ink. Components use these names only.
+ */
 :root {
   color-scheme: light dark;
-  --background: #f5f6f8;
+  --background: #f6f5f1;
   --surface: #ffffff;
-  --surface-muted: #eef0f3;
-  --border: #e1e4e9;
-  --foreground: #14171c;
-  --muted-foreground: #5a6270;
-  --accent: #0f766e;
+  --surface-raised: #ffffff;
+  --surface-muted: #f0eee8;
+  --border: #e6e3db;
+  --border-strong: #d6d2c7;
+  --foreground: #14151a;
+  --muted-foreground: #64676f;
+  --accent: #4338ca;
+  --accent-strong: #3730a3;
   --accent-foreground: #ffffff;
-  --accent-soft: #e3f3f1;
-  --positive: #157a3c;
-  --positive-soft: #e4f4ea;
-  --negative: #b42318;
-  --negative-soft: #fbe9e7;
-  --warning: #a15c07;
-  --warning-fill: #e5a12a;
+  --accent-soft: #ecebfd;
+  --highlight: #f59e0b;
+  --highlight-soft: #fdf2dc;
+  --positive: #127a43;
+  --positive-soft: #e3f4ea;
+  --negative: #c02626;
+  --negative-soft: #fcebea;
+  --warning: #a35a00;
+  --warning-fill: #e8a326;
   --warning-soft: #fdf1dc;
-  --overlay: rgb(20 23 28 / 0.4);
+  --overlay: rgb(20 21 26 / 0.45);
+  --sidebar: #fbfaf7;
+  --shadow-card: 0 1px 2px rgb(20 21 26 / 0.04), 0 6px 20px -12px rgb(20 21 26 / 0.12);
+  --shadow-pop: 0 2px 6px rgb(20 21 26 / 0.06), 0 24px 48px -16px rgb(20 21 26 / 0.25);
+  --hero-from: #312e81;
+  --hero-via: #4338ca;
+  --hero-to: #6d28d9;
 
-  --cat-green: #16803c;
-  --cat-orange: #c2520b;
-  --cat-blue: #2457c5;
-  --cat-cyan: #0b7a91;
-  --cat-rose: #c8203f;
-  --cat-pink: #c0266f;
-  --cat-indigo: #4643c9;
-  --cat-amber: #a8650a;
-  --cat-slate: #5a6577;
+  --cat-green: #15803d;
+  --cat-orange: #c2410c;
+  --cat-blue: #2563eb;
+  --cat-cyan: #0e7490;
+  --cat-rose: #be123c;
+  --cat-pink: #be185d;
+  --cat-indigo: #4f46e5;
+  --cat-amber: #b45309;
+  --cat-slate: #5b6475;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-  --background: #0f1114;
-  --surface: #171a1f;
-  --surface-muted: #21252c;
-  --border: #2b3038;
-  --foreground: #e8eaee;
-  --muted-foreground: #a0a8b5;
-  --accent: #3cc7b6;
-  --accent-foreground: #04201d;
-  --accent-soft: #11312d;
-  --positive: #5fd38a;
-  --positive-soft: #12301f;
-  --negative: #ff8a80;
-  --negative-soft: #3a1714;
-  --warning: #f4bd55;
-  --warning-fill: #f4bd55;
-  --warning-soft: #352710;
-  --overlay: rgb(0 0 0 / 0.6);
+    --background: #0b0c10;
+    --surface: #13151b;
+    --surface-raised: #181a22;
+    --surface-muted: #1d2029;
+    --border: #252935;
+    --border-strong: #323746;
+    --foreground: #eceef3;
+    --muted-foreground: #9aa0ad;
+    --accent: #8b85ff;
+    --accent-strong: #a5a0ff;
+    --accent-foreground: #0d0b2b;
+    --accent-soft: #1f1d45;
+    --highlight: #fbbf24;
+    --highlight-soft: #33270d;
+    --positive: #4ade80;
+    --positive-soft: #10291b;
+    --negative: #ff8577;
+    --negative-soft: #361513;
+    --warning: #f6c25b;
+    --warning-fill: #f6c25b;
+    --warning-soft: #33270f;
+    --overlay: rgb(3 4 8 / 0.7);
+    --sidebar: #0e1015;
+    --shadow-card: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 8px 24px -16px rgb(0 0 0 / 0.6);
+    --shadow-pop: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 24px 56px -12px rgb(0 0 0 / 0.75);
+    --hero-from: #1e1b4b;
+    --hero-via: #3730a3;
+    --hero-to: #5b21b6;
 
-  --cat-green: #5fd38a;
-  --cat-orange: #ff9f5a;
-  --cat-blue: #7ea6ff;
-  --cat-cyan: #55cfe6;
-  --cat-rose: #ff7a93;
-  --cat-pink: #ff7fbd;
-  --cat-indigo: #9d9bff;
-  --cat-amber: #f4bd55;
-  --cat-slate: #a0aabb;
+    --cat-green: #4ade80;
+    --cat-orange: #fb923c;
+    --cat-blue: #7aa7ff;
+    --cat-cyan: #4fd1e6;
+    --cat-rose: #fb7189;
+    --cat-pink: #f78bc6;
+    --cat-indigo: #a5a0ff;
+    --cat-amber: #fbbf24;
+    --cat-slate: #a3abbb;
   }
 }
 
@@ -85,9 +111,17 @@
   --color-warning-fill: var(--warning-fill);
   --color-warning-soft: var(--warning-soft);
   --color-overlay: var(--overlay);
-  --font-sans: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --color-surface-raised: var(--surface-raised);
+  --color-border-strong: var(--border-strong);
+  --color-highlight: var(--highlight);
+  --color-highlight-soft: var(--highlight-soft);
+  --color-primary-strong: var(--accent-strong);
+  --color-sidebar: var(--sidebar);
+  --shadow-card: var(--shadow-card);
+  --shadow-pop: var(--shadow-pop);
+  --font-sans: var(--font-jakarta), system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Consolas, monospace;
-  --radius-card: 16px;
+  --radius-card: 20px;
   --radius-control: 12px;
 }
 
@@ -100,13 +134,347 @@ body {
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-jakarta), system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.015em;
 }
 
 .amount {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  letter-spacing: -0.01em;
+}
+
+/* The "Left to spend" hero and other brand surfaces: indigo to violet with a soft glow and a faint grid. */
+.hero-surface {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: #fff;
+  background:
+    radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--hero-to) 85%, transparent) 0%, transparent 55%),
+    radial-gradient(80% 120% at 0% 100%, color-mix(in srgb, var(--highlight) 22%, transparent) 0%, transparent 60%),
+    linear-gradient(135deg, var(--hero-from), var(--hero-via));
+}
+
+.hero-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image:
+    linear-gradient(rgb(255 255 255 / 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: linear-gradient(160deg, rgb(0 0 0 / 0.9), transparent 70%);
+}
+
+/* A page's quiet backdrop glow behind the header, desktop only. */
+.app-backdrop {
+  background:
+    radial-gradient(900px 320px at 20% -120px, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%),
+    var(--background);
+}
+
+/* Native selects: one chevron in the theme color instead of the browser's own arrow. */
+select.control-select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238a8f9c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  background-size: 1rem;
+  padding-right: 2.25rem;
+}
+
+/*
+ * Customizable select: where the browser supports it (Chromium 135+, which includes the Android WebView), the open
+ * option list becomes a styled panel. Other browsers keep their native list; the <select> element and its
+ * value/onChange API are the same either way.
+ */
+@supports (appearance: base-select) {
+  select.control-select,
+  select.control-select::picker(select) {
+    appearance: base-select;
+  }
+
+  select.control-select {
+    background-image: none;
+    padding-right: 0.75rem;
+    gap: 0.5rem;
+    display: flex;
+    align-items: center;
+    padding-block: 0;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  select.control-select > button,
+  select.control-select selectedcontent {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  select.control-select::picker-icon {
+    content: "";
+    width: 1rem;
+    height: 1rem;
+    margin-left: auto;
+    flex-shrink: 0;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238a8f9c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+      center / 1rem no-repeat;
+    transition: rotate 160ms ease;
+  }
+
+  select.control-select:open::picker-icon {
+    rotate: 180deg;
+  }
+
+  select.control-select::picker(select) {
+    margin-block: 6px;
+    padding: 6px;
+    min-width: anchor-size(width);
+    max-height: min(20rem, 50vh);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface-raised);
+    color: var(--foreground);
+    box-shadow: var(--shadow-pop);
+    opacity: 0;
+    translate: 0 -4px;
+    transition:
+      opacity 140ms ease,
+      translate 140ms ease,
+      overlay 140ms allow-discrete,
+      display 140ms allow-discrete;
+  }
+
+  select.control-select:open::picker(select) {
+    opacity: 1;
+    translate: 0 0;
+  }
+
+  @starting-style {
+    select.control-select:open::picker(select) {
+      opacity: 0;
+      translate: 0 -4px;
+    }
+  }
+
+  select.control-select option {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    padding: 0.45rem 0.65rem;
+    border-radius: 9px;
+    font-size: 0.875rem;
+    color: var(--foreground);
+    cursor: pointer;
+    outline: none;
+  }
+
+  select.control-select option:hover,
+  select.control-select option:focus-visible {
+    background: var(--surface-muted);
+  }
+
+  select.control-select option:checked {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  select.control-select option::checkmark {
+    order: 1;
+    margin-left: auto;
+    content: "";
+    width: 1rem;
+    height: 1rem;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+      center / 1rem no-repeat;
+  }
+
+  /* The "Choose…" style placeholder option reads as a hint, not a choice. */
+  select.control-select option[value=""],
+  select.control-select option[value=""]:checked {
+    background: transparent;
+    color: var(--muted-foreground);
+    font-weight: 500;
+  }
+
+  select.control-select option[value=""]::checkmark {
+    display: none;
+  }
+
+  select.control-select option[value=""]:hover {
+    background: var(--surface-muted);
+  }
+
+  select.control-select option:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+/*
+ * Motion. Every entrance has a matching exit (Radix keeps the element mounted until a `data-state=closed`
+ * animation ends). Only opacity and transform animate, so the browser composites them without repainting.
+ * Dialogs are centred with inset + margin, not translate, so the animation's transform is the only one applied.
+ */
+:root {
+  --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-soft: cubic-bezier(0.4, 0, 1, 1);
+}
+
+@keyframes kin-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes kin-pop-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+@keyframes kin-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes kin-sheet-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes kin-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes kin-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes kin-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes kin-menu-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes kin-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-pop-in {
+  animation: kin-pop-in 220ms var(--ease-out-soft) both;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+.animate-pop-in[data-state="closed"] {
+  animation: kin-pop-out 140ms var(--ease-in-soft) both;
+}
+
+.animate-sheet-in {
+  animation: kin-sheet-in 300ms var(--ease-out-soft) both;
+  will-change: transform;
+}
+
+.animate-sheet-in[data-state="closed"] {
+  animation: kin-sheet-out 200ms var(--ease-in-soft) both;
+}
+
+.animate-fade-in {
+  animation: kin-fade-in 200ms ease-out both;
+}
+
+.animate-fade-in[data-state="closed"] {
+  animation: kin-fade-out 150ms ease-in both;
+}
+
+.animate-menu-in {
+  animation: kin-menu-in 160ms var(--ease-out-soft) both;
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin, top);
+}
+
+.animate-menu-in[data-state="closed"] {
+  animation: kin-menu-out 110ms var(--ease-in-soft) both;
+}
+
+.animate-rise-in {
+  animation: kin-rise-in 260ms var(--ease-out-soft) both;
+}
+
+/* Progress bars grow to a new value instead of jumping. */
+.progress-fill {
+  transition: width 500ms var(--ease-out-soft);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,7 +1,7 @@
 "use client";
 
-import { CalendarDays, ChevronLeft, ChevronRight, Pin, PinOff, SkipForward, Trash2, Undo2, X } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { ArrowLeftRight, CalendarDays, ChevronLeft, ChevronRight, Pin, PinOff, SkipForward, Trash2, Undo2, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { addMonths, diffDays, formatDisplayDate, formatISODate, formatMonthYear, isValidISODate, lastDayOfMonth, parseISODate, todayISO } from "@/lib/domain/dates";
 import { parseCsvImport, sampleCsvTemplate, type ParsedRow } from "@/lib/domain/csv";
 import { activeAccounts } from "@/lib/domain/ledger";
@@ -23,9 +23,12 @@ import { describeSchedule, finalOccurrence, nextOccurrences, occurrenceInfo, sch
 import { formatMoney, parseMoneyInput, roundMoney } from "@/lib/domain/money";
 import { canSaveTransaction, leftToAssign } from "@/lib/domain/validation";
 import type { TransactionInput } from "@/lib/domain/mutate";
-import { Button, Checkbox, Dialog, Field, Input, MoneyInput, Select, Switch, TextArea } from "@/components/ui";
+import { Badge, Button, Checkbox, Dialog, Field, Input, Label, MoneyInput, Select, Switch, TextArea } from "@/components/ui";
 import { useWorkspace } from "@/components/workspace";
 import { normalizeText, payeeSuggestions } from "@/lib/domain/search";
+import { ACCEPTED_FORMATS, detectStatementFormat, type StatementFormat, type StatementParse } from "@/lib/domain/statement-formats";
+import { NEW_OTHER_CATEGORY, OTHER_CATEGORY_NAME, planStatementImport, type PreviewRow, type PreviewStatus, type RowChoice, type TransferLink } from "@/lib/domain/statement-import";
+import { cn } from "@/lib/utils";
 
 function choices<T extends { id: string; archived: boolean }>(items: T[], current: string) {
   return items.filter((item) => !item.archived || item.id === current);
@@ -516,12 +519,137 @@ function LimitDialog() {
   );
 }
 
+type PdfImportState =
+  | { step: "reading" }
+  | { step: "password"; file: File; error: string | null }
+  | { step: "ready"; format: StatementFormat; parse: StatementParse }
+  | { step: "error"; message: string };
+
+const STATUS_LABEL: Record<PreviewStatus, string> = {
+  ready: "Ready",
+  duplicate: "Already saved, skipped",
+  "needs-category": "Needs a category",
+  "needs-account": "Needs an account",
+};
+
 function ImportDialog() {
   const workspace = useWorkspace();
   const data = workspace.data;
   const [parsed, setParsed] = useState<ReturnType<typeof parseCsvImport> | null>(null);
+  const [pdf, setPdf] = useState<PdfImportState | null>(null);
+  /* Only for opening a protected PDF in this dialog: kept in memory, cleared once the file opens. */
+  const [password, setPassword] = useState("");
+  const [accountId, setAccountId] = useState("");
+  const [incomeCategoryId, setIncomeCategoryId] = useState("");
+  const [expenseCategoryId, setExpenseCategoryId] = useState("");
+  const [expenseBucketId, setExpenseBucketId] = useState("");
+  const [rowChoices, setRowChoices] = useState<Record<number, RowChoice>>({});
   const [message, setMessage] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  /* Each file pick gets a number; a slower, older read that finishes late is ignored. */
+  const readId = useRef(0);
   if (!data) return null;
+  const workspaceData = data;
+  const accounts = activeAccounts(workspaceData.accounts);
+  const chosenAccountId = accountId || accounts[0]?.id || "";
+  /* "Other" is always offered; when it does not exist yet it is created just before the rows are written. */
+  const withOther = (kind: "income" | "expense") => {
+    const active = workspaceData.categories.filter((item) => item.kind === kind && !item.archived);
+    const hasOther = active.some((item) => normalizeText(item.name) === normalizeText(OTHER_CATEGORY_NAME));
+    return hasOther ? active : [...active, { id: NEW_OTHER_CATEGORY, name: OTHER_CATEGORY_NAME }];
+  };
+  const incomeCategories = withOther("income");
+  const expenseCategories = withOther("expense");
+  /* After "Other" was created (say, before an import that then failed), earlier picks of the not-yet-created
+     "Other" point at the real one, so the next try does not create it twice. */
+  const resolveOther = (kind: "income" | "expense", id: string | null | undefined) => {
+    if (id !== NEW_OTHER_CATEGORY) return id;
+    const real = (kind === "income" ? incomeCategories : expenseCategories).find((item) => item.id !== NEW_OTHER_CATEGORY && normalizeText(item.name) === normalizeText(OTHER_CATEGORY_NAME));
+    return real ? real.id : id;
+  };
+  const resolvedRows: Record<number, RowChoice> = {};
+  if (pdf?.step === "ready") {
+    for (const row of pdf.parse.rows) {
+      const choice = rowChoices[row.line];
+      if (choice) resolvedRows[row.line] = { ...choice, categoryId: choice.categoryId === undefined ? undefined : resolveOther(row.type, choice.categoryId) };
+    }
+  }
+  const buckets = workspaceData.buckets.filter((item) => !item.archived);
+  const otherAccounts = accounts.filter((account) => account.id !== chosenAccountId);
+  const plan =
+    pdf?.step === "ready"
+      ? planStatementImport(workspaceData, pdf.parse.rows, {
+          accountId: chosenAccountId,
+          incomeCategoryId: resolveOther("income", incomeCategoryId || null) ?? null,
+          expenseCategoryId: resolveOther("expense", expenseCategoryId || null) ?? null,
+          expenseBucketId: expenseBucketId || null,
+          rows: resolvedRows,
+        })
+      : null;
+
+  async function openPdf(file: File, pass?: string) {
+    const id = ++readId.current;
+    setPdf({ step: "reading" });
+    try {
+      const { readPdfTextItems } = await import("@/lib/pdf/read-pdf");
+      const result = await readPdfTextItems(await file.arrayBuffer(), pass);
+      if (id !== readId.current) return;
+      if (!result.ok) {
+        if (result.reason === "password" || result.reason === "wrong-password") {
+          setPdf({ step: "password", file, error: result.reason === "wrong-password" ? result.message : null });
+          return;
+        }
+        setPassword("");
+        setPdf({ step: "error", message: result.message });
+        return;
+      }
+      setPassword("");
+      const format = detectStatementFormat(result.items);
+      if (!format) {
+        setPdf({ step: "error", message: `This PDF is not a statement layout Kinsenas reads. Accepted formats: ${ACCEPTED_FORMATS.join("; ")}.` });
+        return;
+      }
+      setPdf({ step: "ready", format, parse: format.parse(result.items) });
+    } catch {
+      if (id !== readId.current) return;
+      setPassword("");
+      setPdf({ step: "error", message: "The PDF reader could not start. Check your connection and pick the file again." });
+    }
+  }
+
+  async function confirmStatement(rows: ParsedRow[], links: TransferLink[], createOther: { income: boolean; expense: boolean }) {
+    setSaving(true);
+    for (const kind of ["income", "expense"] as const) {
+      if (!createOther[kind]) continue;
+      const created = await workspace.saveCategory(OTHER_CATEGORY_NAME, kind);
+      if (!created.ok) {
+        setSaving(false);
+        setMessage(created.error);
+        return;
+      }
+    }
+    if (rows.length > 0) {
+      const result = await workspace.importRows(rows);
+      if (!result.ok) {
+        setSaving(false);
+        setMessage(result.error);
+        return;
+      }
+    }
+    // Linked rows turn the other half, already saved in another account, into the transfer.
+    for (const [index, link] of links.entries()) {
+      const converted = await workspace.saveTransaction(link.input, link.transactionId);
+      if (!converted.ok) {
+        setSaving(false);
+        setMessage(
+          `${rows.length} ${rows.length === 1 ? "row was" : "rows were"} imported and ${index} of ${links.length} transfers linked, then: ${converted.error} Import the file again to finish; saved rows are skipped.`,
+        );
+        return;
+      }
+    }
+    setSaving(false);
+    workspace.closeDialog();
+  }
 
   function downloadSample() {
     const blob = new Blob([sampleCsvTemplate()], { type: "text/csv;charset=utf-8" });
@@ -539,33 +667,268 @@ function ImportDialog() {
     else setMessage(result.error);
   }
 
+  const needs = plan ? plan.missing.income + plan.missing.expense + plan.missing.transfer : 0;
+  const toneFor = (row: { transfer: boolean; type: "income" | "expense" }) =>
+    row.transfer ? "text-foreground" : row.type === "income" ? "text-positive" : "text-foreground";
+  const rowSelect = "h-10 text-base sm:h-9 sm:text-[13px]";
+  const statusText = (row: PreviewRow) => {
+    if (row.linked) return "Ready · linked transfer";
+    if (row.status === "duplicate" && row.pair?.kind === "saved-transfer") return `Already saved as a transfer with ${row.pair.account}`;
+    if (row.status === "ready" && row.suggested) return "Ready · earlier payee";
+    return STATUS_LABEL[row.status];
+  };
+  const total = plan ? plan.rows.length + plan.links.length : 0;
+
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) workspace.closeDialog(); }} title="Import CSV" description="Nothing is written until you confirm a file with no row errors.">
-      <Button type="button" variant="outline" onClick={downloadSample}>Download sample CSV</Button>
-      <Field label="CSV file" htmlFor="csv-file">
+    <Dialog
+      open
+      onOpenChange={(open) => { if (!open) workspace.closeDialog(); }}
+      title="Import transactions"
+      description="Kinsenas CSV, or a MariBank, BDO or GCash PDF. Read on this device; nothing is saved until you confirm."
+    >
+      <div className="grid gap-3 rounded-2xl border border-dashed border-border-strong bg-surface-muted/50 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label htmlFor="csv-file">CSV or PDF file</Label>
+          <Button type="button" variant="ghost" className="h-8 px-2 text-xs" onClick={downloadSample}>Download sample CSV</Button>
+        </div>
         <Input
           id="csv-file"
           type="file"
-          accept=".csv,text/csv"
+          accept=".csv,text/csv,.pdf,application/pdf"
+          className="h-auto cursor-pointer py-2 file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-primary-soft file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-primary"
           onChange={(event) => {
             const file = event.target.files?.[0];
             if (!file) return;
+            const id = ++readId.current;
+            setMessage(null);
+            setParsed(null);
+            setPdf(null);
+            setPassword("");
+            setRowChoices({});
+            if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+              void openPdf(file);
+              return;
+            }
             void file.text().then((text) => {
-              setMessage(null);
+              if (id !== readId.current) return;
               setParsed(parseCsvImport(text, { accounts: data.accounts, categories: data.categories, buckets: data.buckets }));
             });
           }}
         />
-      </Field>
+        {parsed ? <Badge tone="accent" className="w-fit">Kinsenas CSV</Badge> : null}
+        {pdf?.step === "ready" ? <Badge tone="accent" className="w-fit">{pdf.format.label}</Badge> : null}
+        {pdf?.step === "reading" ? (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+            <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
+            Reading the PDF on this device…
+          </p>
+        ) : null}
+        {pdf?.step === "error" ? <p role="alert" className="rounded-xl bg-negative-soft px-3 py-2 text-sm text-negative">{pdf.message}</p> : null}
+      </div>
+      {pdf?.step === "password" ? (
+        <form
+          className="grid gap-3 rounded-2xl border border-border bg-surface p-4 shadow-card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (password) void openPdf(pdf.file, password);
+          }}
+        >
+          <Field label="PDF password" htmlFor="pdf-password" hint="Used only to open this file now. It is not saved.">
+            <Input id="pdf-password" type="password" autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} />
+          </Field>
+          {pdf.error ? <p role="alert" className="text-sm text-destructive">{pdf.error}</p> : null}
+          <Button type="submit" disabled={!password}>Open PDF</Button>
+        </form>
+      ) : null}
+      {pdf?.step === "ready" && plan ? (
+        <div className="grid gap-4">
+          {accounts.length === 0 ? (
+            <p role="alert" className="rounded-xl bg-negative-soft px-3 py-2 text-sm text-negative">Add an account first. The statement rows go into one of your accounts.</p>
+          ) : (
+            <Field label="Import into account" htmlFor="import-account">
+              <Select
+                id="import-account"
+                value={chosenAccountId}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setAccountId(next);
+                  // A transfer row that pointed at the account now being imported into needs a new other account.
+                  setRowChoices((current) => {
+                    const updated: Record<number, RowChoice> = {};
+                    for (const [line, choice] of Object.entries(current)) {
+                      updated[Number(line)] = choice.otherAccountId === next ? { ...choice, otherAccountId: null } : choice;
+                    }
+                    return updated;
+                  });
+                }}
+              >
+                {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+              </Select>
+            </Field>
+          )}
+          <fieldset className="grid gap-3 rounded-2xl bg-surface-muted/60 p-3">
+            <legend className="sr-only">Defaults for new payees</legend>
+            <p className="text-xs font-semibold tracking-[0.04em] text-muted-foreground uppercase">Defaults for new payees</p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="Income category" htmlFor="import-income-category">
+                <Select id="import-income-category" value={incomeCategoryId} onChange={(event) => setIncomeCategoryId(event.target.value)}>
+                  <option value="">Choose…</option>
+                  {incomeCategories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </Select>
+              </Field>
+              <Field label="Expense category" htmlFor="import-expense-category">
+                <Select id="import-expense-category" value={expenseCategoryId} onChange={(event) => setExpenseCategoryId(event.target.value)}>
+                  <option value="">Choose…</option>
+                  {expenseCategories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </Select>
+              </Field>
+              <Field label="Expense bucket" htmlFor="import-expense-bucket">
+                <Select id="import-expense-bucket" value={expenseBucketId} onChange={(event) => setExpenseBucketId(event.target.value)}>
+                  <option value="">Choose…</option>
+                  {buckets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </Select>
+              </Field>
+            </div>
+          </fieldset>
+          <div className="grid gap-2">
+            <div className="flex flex-wrap gap-1.5" role="status">
+              <Badge tone="positive">{plan.rows.length} ready</Badge>
+              {plan.links.length > 0 ? <Badge tone="accent">{plan.links.length} linked {plan.links.length === 1 ? "transfer" : "transfers"}</Badge> : null}
+              {plan.duplicates > 0 ? <Badge>{plan.duplicates} already saved</Badge> : null}
+              {plan.missing.income + plan.missing.expense > 0 ? <Badge tone="warning">{plan.missing.income + plan.missing.expense} need a category</Badge> : null}
+              {plan.missing.transfer > 0 ? <Badge tone="warning">{plan.missing.transfer} need an account</Badge> : null}
+              {pdf.parse.errors.length > 0 ? <Badge tone="negative">{pdf.parse.errors.length} unreadable</Badge> : null}
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Known payees keep their category; the defaults fill the rest. Set a row&apos;s type to a transfer to move money to or from another account. Rows already saved are skipped. When the same amount moved the other way in another account within 3 days, the row is linked to it as one transfer.
+            </p>
+          </div>
+          {pdf.parse.errors.length > 0 ? (
+            <ul role="alert" className="grid gap-1 rounded-xl bg-negative-soft px-3 py-2 text-sm text-negative">
+              {pdf.parse.errors.map((error) => <li key={error.line}>Line {error.line}: {error.message}</li>)}
+            </ul>
+          ) : null}
+          <ul aria-label="Statement rows" className="grid gap-2 rounded-2xl border border-border bg-surface-muted/40 p-2 sm:max-h-[26rem] sm:overflow-y-auto sm:overscroll-contain">
+            {plan.preview.map((row) => {
+              const duplicate = row.status === "duplicate";
+              const missing = row.status === "needs-category" || row.status === "needs-account";
+              const setChoice = (choice: RowChoice) =>
+                setRowChoices((current) => ({ ...current, [row.line]: { ...current[row.line], ...choice } }));
+              const label = `${row.payee} on ${row.date}`;
+              return (
+                <li
+                  key={row.line}
+                  className={cn(
+                    "grid gap-2.5 rounded-xl border bg-surface p-3 shadow-card",
+                    missing ? "border-warning/50" : "border-border",
+                    duplicate && "opacity-60 shadow-none",
+                  )}
+                >
+                  <div className="flex min-w-0 items-start justify-between gap-3">
+                    <div className="grid min-w-0 gap-0.5">
+                      <p className={cn("truncate text-sm font-semibold", duplicate && "line-through")} title={row.note}>{row.payee}</p>
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                        <span className="amount">{formatDisplayDate(row.date)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className={cn(missing && "font-semibold text-warning", row.status === "ready" && "text-positive")}>
+                          {statusText(row)}
+                        </span>
+                      </p>
+                    </div>
+                    <p className={cn("amount shrink-0 text-sm font-bold", toneFor(row))}>
+                      {row.type === "income" && !row.transfer ? "+" : row.type === "expense" && !row.transfer ? "−" : ""}
+                      {formatMoney(row.amount, workspaceData.currency)}
+                    </p>
+                  </div>
+                  {duplicate ? null : (
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1fr)]">
+                      <Select
+                        aria-label={`Type for ${label}`}
+                        className={cn(rowSelect, "col-span-2 sm:col-span-1")}
+                        value={row.linked ? "link" : row.transfer ? "transfer" : row.type}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setChoice({ link: value === "link", transfer: value === "transfer" });
+                        }}
+                      >
+                        <option value={row.type}>{row.type === "income" ? "Income" : "Expense"}</option>
+                        {row.pair?.kind === "opposite" ? (
+                          <option value="link">Linked transfer</option>
+                        ) : null}
+                        <option value="transfer">{row.type === "expense" ? "Transfer out" : "Transfer in"}</option>
+                      </Select>
+                      {row.linked && row.pair ? (
+                        <p className="col-span-2 flex items-start gap-2 rounded-lg bg-primary-soft px-3 py-2 text-xs leading-relaxed text-primary">
+                          <ArrowLeftRight aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                          <span>
+                            Matches the {formatMoney(row.pair.amount, workspaceData.currency)} {row.pair.type} in {row.pair.account} on {formatDisplayDate(row.pair.date)}. Importing turns it into this transfer, so nothing is added twice.
+                          </span>
+                        </p>
+                      ) : row.transfer ? (
+                        <>
+                          <Select
+                            aria-label={`${row.type === "expense" ? "Transfer to account" : "Transfer from account"} for ${label}`}
+                            className={cn(rowSelect, "col-span-2", !row.otherAccount && "border-warning")}
+                            value={row.otherAccount ? (row.otherAccountId ?? "") : ""}
+                            onChange={(event) => setChoice({ otherAccountId: event.target.value || null })}
+                          >
+                            <option value="">{row.type === "expense" ? "To account…" : "From account…"}</option>
+                            {otherAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+                          </Select>
+                        </>
+                      ) : (
+                        <>
+                          <Select
+                            aria-label={`${row.type === "income" ? "Income" : "Expense"} category for ${label}`}
+                            className={cn(rowSelect, !row.category && "border-warning")}
+                            value={row.categoryId ?? ""}
+                            onChange={(event) => setChoice({ categoryId: event.target.value || null })}
+                          >
+                            <option value="">Category…</option>
+                            {(row.type === "income" ? incomeCategories : expenseCategories).map((item) => (
+                              <option key={item.id} value={item.id}>{item.name}</option>
+                            ))}
+                          </Select>
+                          <Select
+                            aria-label={`Budget bucket for ${label}`}
+                            className={cn(rowSelect, row.type === "expense" && !row.bucket && "border-warning")}
+                            value={row.type === "expense" ? (row.bucketId ?? "") : ""}
+                            disabled={row.type === "income"}
+                            onChange={(event) => setChoice({ bucketId: event.target.value || null })}
+                          >
+                            <option value="">{row.type === "income" ? "No bucket" : "Bucket…"}</option>
+                            {row.type === "expense" ? buckets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>) : null}
+                          </Select>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {message ? <p role="alert" className="rounded-xl bg-negative-soft px-3 py-2 text-sm text-negative">{message}</p> : null}
+          <div className="sticky bottom-0 -mx-5 -mb-5 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-surface-raised/95 px-5 py-3 backdrop-blur md:-mx-6 md:-mb-6 md:px-6">
+            <p className="text-xs text-muted-foreground">{needs > 0 ? `Pick ${needs} more to continue` : plan.links.length > 0 ? `${plan.rows.length} added · ${plan.links.length} linked` : `${plan.rows.length} will be added`}</p>
+            <Button
+              type="button"
+              disabled={saving || total === 0 || needs > 0}
+              onClick={() => void confirmStatement(plan.rows, plan.links, plan.createOther)}
+            >
+              {saving ? "Importing…" : `Import ${total} ${total === 1 ? "row" : "rows"}`}
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {parsed && !parsed.ok ? (
-        <ul role="alert" className="grid gap-1 text-sm text-destructive">
+        <ul role="alert" className="grid gap-1 rounded-xl bg-negative-soft px-3 py-2 text-sm text-negative">
           {parsed.errors.map((error) => <li key={`${error.row}-${error.message}`}>Row {error.row}: {error.message}</li>)}
           <li>No rows were written.</li>
         </ul>
       ) : null}
-      {parsed?.ok ? <p>{parsed.rows.length} rows are ready. Confirm to write them.</p> : null}
-      {message ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
-      <Button type="button" disabled={!parsed?.ok} onClick={() => { if (parsed?.ok) void confirm(parsed.rows); }}>Confirm import</Button>
+      {parsed?.ok ? <p className="rounded-xl bg-positive-soft px-3 py-2 text-sm text-positive">{parsed.rows.length} rows are ready. Confirm to write them.</p> : null}
+      {message && pdf?.step !== "ready" ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
+      {pdf ? null : <Button type="button" disabled={!parsed?.ok} onClick={() => { if (parsed?.ok) void confirm(parsed.rows); }}>Confirm import</Button>}
     </Dialog>
   );
 }

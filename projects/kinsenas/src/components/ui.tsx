@@ -5,19 +5,20 @@ import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Check, X, type LucideIcon } from "lucide-react";
-import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type RefObject, type TextareaHTMLAttributes } from "react";
+import { useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type RefObject, type TextareaHTMLAttributes } from "react";
 import { currencySymbol } from "@/lib/domain/money";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0",
+  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-semibold tracking-[-0.005em] transition-[background-color,box-shadow,color,translate] duration-150 ease-out active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
+        default:
+          "bg-primary text-primary-foreground shadow-[0_1px_0_rgb(255_255_255/0.18)_inset,0_6px_16px_-6px_color-mix(in_srgb,var(--accent)_60%,transparent)] hover:bg-primary-strong",
         soft: "bg-primary-soft text-primary hover:bg-primary-soft/70",
-        outline: "border border-border bg-surface hover:bg-surface-muted",
-        ghost: "hover:bg-surface-muted",
+        outline: "border border-border bg-surface text-foreground shadow-card hover:border-border-strong hover:bg-surface-muted",
+        ghost: "text-muted-foreground hover:bg-surface-muted hover:text-foreground",
         destructive: "bg-negative text-surface hover:bg-negative/90",
       },
       size: {
@@ -41,8 +42,9 @@ export function Button({
   return <Comp className={cn(buttonVariants({ variant, size }), className)} {...props} />;
 }
 
+/* 16px text on phones keeps iOS Safari from zooming into a focused field; 14px from the sm breakpoint. */
 const controlClass =
-  "h-11 w-full min-w-0 rounded-xl border border-border bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "h-11 w-full min-w-0 rounded-xl border border-border bg-surface px-3 text-base text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.03)] transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground hover:border-border-strong focus-visible:border-primary focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm";
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cn(controlClass, className)} {...props} />;
@@ -59,7 +61,7 @@ export function MoneyInput({
   return (
     <div
       className={cn(
-        "flex h-11 w-full min-w-0 items-center rounded-xl border border-border bg-surface focus-within:ring-2 focus-within:ring-ring",
+        "flex h-11 w-full min-w-0 items-center rounded-xl border border-border bg-surface transition-[border-color,box-shadow] duration-150 hover:border-border-strong focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/15",
         className,
       )}
     >
@@ -68,7 +70,7 @@ export function MoneyInput({
         id={id}
         inputMode="decimal"
         aria-describedby={[currencyId, describedBy].filter(Boolean).join(" ")}
-        className="amount h-full w-full min-w-0 rounded-r-xl bg-transparent pr-3 text-sm focus-visible:outline-none"
+        className="amount h-full w-full min-w-0 rounded-r-xl bg-transparent pr-3 text-base focus-visible:outline-none sm:text-sm"
         {...props}
       />
       <span id={currencyId} className="sr-only">Amount in {currency}</span>
@@ -80,7 +82,7 @@ export function TextArea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   return (
     <textarea
       className={cn(
-        "min-h-20 w-full min-w-0 rounded-xl border border-border bg-surface px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "min-h-20 w-full min-w-0 rounded-xl border border-border bg-surface px-3 py-2.5 text-base transition-[border-color,box-shadow] duration-150 hover:border-border-strong focus-visible:border-primary focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/15 sm:text-sm",
         className,
       )}
       {...props}
@@ -89,7 +91,7 @@ export function TextArea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
 }
 
 export function Label({ className, ...props }: React.ComponentProps<"label">) {
-  return <label className={cn("text-sm font-medium", className)} {...props} />;
+  return <label className={cn("text-[13px] font-semibold text-foreground", className)} {...props} />;
 }
 
 export function Field({ label, htmlFor, children, hint }: { label: string; htmlFor: string; children: ReactNode; hint?: string }) {
@@ -103,7 +105,45 @@ export function Field({ label, htmlFor, children, hint }: { label: string; htmlF
 }
 
 export function Select({ className, ...props }: React.ComponentProps<"select">) {
-  return <select className={cn(controlClass, className)} {...props} />;
+  return <select className={cn(controlClass, "control-select cursor-pointer", className)} {...props} />;
+}
+
+/**
+ * Escape first closes an open select list (customizable selects show it as a popover); only the next Escape closes
+ * the dialog or sheet around it.
+ */
+/**
+ * Lets a dialog or sheet play its exit animation before the parent closes it. Parents often unmount the
+ * component as soon as `onOpenChange(false)` runs, which would cut the animation; so the close is shown first
+ * (Radix keeps the content mounted while its `data-state=closed` animation runs) and reported after `exitMs`.
+ */
+function useExitThenClose(open: boolean, onOpenChange: (open: boolean) => void, exitMs: number) {
+  const [closing, setClosing] = useState(false);
+  return {
+    open: open && !closing,
+    onOpenChange: (next: boolean) => {
+      if (next) {
+        onOpenChange(true);
+        return;
+      }
+      if (closing) return;
+      setClosing(true);
+      window.setTimeout(() => {
+        onOpenChange(false);
+        setClosing(false);
+      }, exitMs);
+    },
+  };
+}
+
+function keepOpenForSelect(event: KeyboardEvent) {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLSelectElement)) return;
+  try {
+    if (active.matches(":open")) event.preventDefault();
+  } catch {
+    // Browsers without :open use a native list that handles Escape itself.
+  }
 }
 
 export function Dialog({
@@ -120,27 +160,31 @@ export function Dialog({
   children: ReactNode;
 }) {
   const descriptionId = useId();
+  const exit = useExitThenClose(open, onOpenChange, 150);
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+    <DialogPrimitive.Root open={exit.open} onOpenChange={exit.onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay" />
+        <DialogPrimitive.Overlay className="animate-fade-in fixed inset-0 z-50 bg-overlay" />
         <DialogPrimitive.Content
           aria-describedby={descriptionId}
-          className="fixed top-1/2 left-1/2 z-50 max-h-[85vh] w-[min(36rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-border bg-surface p-4 shadow-xl md:p-6"
+          onEscapeKeyDown={keepOpenForSelect}
+          className="animate-pop-in fixed inset-0 z-50 m-auto h-fit max-h-[88vh] w-[min(38rem,calc(100vw-1.25rem))] overflow-y-auto overscroll-contain rounded-[22px] border border-border bg-surface-raised shadow-pop"
         >
-          <div className="flex items-start justify-between gap-3">
-            <DialogPrimitive.Title className="text-xl leading-tight font-semibold">{title}</DialogPrimitive.Title>
+          <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-surface-raised px-5 pt-5 pb-4 md:px-6">
+            <div className="grid min-w-0 gap-1">
+              <DialogPrimitive.Title className="text-lg leading-tight font-bold md:text-xl">{title}</DialogPrimitive.Title>
+              <DialogPrimitive.Description id={descriptionId} className={description ? "text-sm text-muted-foreground" : "sr-only"}>
+                {description ?? title}
+              </DialogPrimitive.Description>
+            </div>
             <DialogPrimitive.Close
               aria-label="Close"
-              className="-mt-1 -mr-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="-mt-1 -mr-2 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X aria-hidden="true" className="h-5 w-5" />
             </DialogPrimitive.Close>
           </div>
-          <DialogPrimitive.Description id={descriptionId} className={description ? "mt-1 text-sm text-muted-foreground" : "sr-only"}>
-            {description ?? title}
-          </DialogPrimitive.Description>
-          <div className="mt-4 grid min-w-0 gap-4">{children}</div>
+          <div className="grid min-w-0 gap-4 px-5 pt-4 pb-5 md:px-6 md:pb-6">{children}</div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
@@ -162,21 +206,23 @@ export function Sheet({
   returnFocusRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
+  const exit = useExitThenClose(open, onOpenChange, 210);
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+    <DialogPrimitive.Root open={exit.open} onOpenChange={exit.onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay" />
+        <DialogPrimitive.Overlay className="animate-fade-in fixed inset-0 z-50 bg-overlay" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
+          onEscapeKeyDown={keepOpenForSelect}
           onCloseAutoFocus={(event) => {
             if (!returnFocusRef?.current) return;
             event.preventDefault();
             returnFocusRef.current.focus();
           }}
-          className="fixed inset-x-0 bottom-0 z-50 max-h-[85vh] overflow-y-auto rounded-t-2xl border-t border-border bg-surface px-4 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-xl"
+          className="animate-sheet-in fixed inset-x-0 bottom-0 z-50 max-h-[85vh] overflow-y-auto overscroll-contain rounded-t-[24px] border-t border-border bg-surface-raised px-4 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-pop"
         >
           <div aria-hidden="true" className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" />
-          <DialogPrimitive.Title className="truncate px-2 text-base font-semibold">{title}</DialogPrimitive.Title>
+          <DialogPrimitive.Title className="truncate px-2 text-base font-bold">{title}</DialogPrimitive.Title>
           {description ? <DialogPrimitive.Description className="px-2 text-xs text-muted-foreground">{description}</DialogPrimitive.Description> : null}
           <div className="mt-2 grid gap-1">{children}</div>
         </DialogPrimitive.Content>
@@ -190,12 +236,14 @@ export function SheetRow({ icon: Icon, children, className, ...props }: ButtonHT
     <button
       type="button"
       className={cn(
-        "flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left text-sm font-medium hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+        "flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left text-sm font-semibold transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
         className,
       )}
       {...props}
     >
-      <Icon aria-hidden="true" className="h-5 w-5 shrink-0 text-muted-foreground" />
+      <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
+        <Icon className="h-[18px] w-[18px]" />
+      </span>
       <span className="min-w-0 flex-1">{children}</span>
     </button>
   );
@@ -224,7 +272,7 @@ export function Menu({
           sideOffset={8}
           collisionPadding={8}
           avoidCollisions
-          className="z-[60] max-h-[min(24rem,calc(100vh-6rem))] w-60 overflow-y-auto rounded-2xl border border-border bg-surface p-1.5 shadow-xl"
+          className="animate-menu-in z-[60] max-h-[min(24rem,calc(100vh-6rem))] w-64 overflow-y-auto rounded-2xl border border-border bg-surface-raised p-1.5 shadow-pop"
         >
           {label ? <DropdownMenu.Label className="truncate px-3 pt-2 pb-1.5 text-xs text-muted-foreground">{label}</DropdownMenu.Label> : null}
           {children}
@@ -237,7 +285,7 @@ export function Menu({
 export function MenuItem({ children, icon: Icon, ...props }: DropdownMenu.DropdownMenuItemProps & { icon?: LucideIcon }) {
   return (
     <DropdownMenu.Item
-      className="flex min-h-10 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-muted"
+      className="flex min-h-10 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium outline-none transition-colors data-[disabled]:opacity-50 data-[highlighted]:bg-surface-muted data-[highlighted]:text-foreground"
       {...props}
     >
       {Icon ? <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" /> : null}
@@ -298,9 +346,9 @@ export function Switch({
         id={id}
         checked={checked}
         onCheckedChange={onCheckedChange}
-        className="relative h-6 w-11 shrink-0 rounded-full border border-border bg-surface-muted data-[state=checked]:border-primary data-[state=checked]:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="relative h-6 w-11 shrink-0 rounded-full border border-border bg-surface-muted transition-colors duration-200 data-[state=checked]:border-primary data-[state=checked]:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <SwitchPrimitive.Thumb className="block h-4.5 w-4.5 translate-x-0.5 rounded-full bg-muted-foreground transition-transform duration-150 data-[state=checked]:translate-x-5.5 data-[state=checked]:bg-primary-foreground" />
+        <SwitchPrimitive.Thumb className="block h-4.5 w-4.5 translate-x-0.5 rounded-full bg-muted-foreground transition-[translate,background-color] duration-200 ease-out data-[state=checked]:translate-x-5.5 data-[state=checked]:bg-primary-foreground" />
       </SwitchPrimitive.Root>
     </div>
   );
@@ -308,14 +356,14 @@ export function Switch({
 
 export function Card({ className, children, ...props }: React.ComponentProps<"section">) {
   return (
-    <section className={cn("min-w-0 rounded-2xl border border-border bg-surface p-4 md:p-5", className)} {...props}>
+    <section className={cn("min-w-0 rounded-[20px] border border-border bg-surface p-4 shadow-card md:p-5", className)} {...props}>
       {children}
     </section>
   );
 }
 
 export function SectionTitle({ className, ...props }: React.ComponentProps<"h2">) {
-  return <h2 className={cn("text-base font-semibold", className)} {...props} />;
+  return <h2 className={cn("text-[15px] font-bold tracking-[-0.01em]", className)} {...props} />;
 }
 
 const badgeTones = {
@@ -328,7 +376,7 @@ const badgeTones = {
 
 export function Badge({ tone = "neutral", className, children }: { tone?: keyof typeof badgeTones; className?: string; children: ReactNode }) {
   return (
-    <span data-badge={tone} className={cn("inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-xs font-medium", badgeTones[tone], className)}>
+    <span data-badge={tone} className={cn("inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-xs font-semibold", badgeTones[tone], className)}>
       {children}
     </span>
   );
@@ -338,7 +386,7 @@ export function ProgressBar({ percent, color, className }: { percent: number; co
   const width = Math.min(100, Math.max(0, percent));
   return (
     <div aria-hidden="true" className={cn("h-2 w-full overflow-hidden rounded-full bg-surface-muted", className)}>
-      <div className="h-full rounded-full" style={{ width: `${width}%`, background: color }} />
+      <div className="progress-fill h-full rounded-full" style={{ width: `${width}%`, background: color }} />
     </div>
   );
 }
@@ -347,8 +395,8 @@ export function IconCircle({ icon: Icon, color, size = 36, className }: { icon: 
   return (
     <span
       aria-hidden="true"
-      className={cn("inline-flex shrink-0 items-center justify-center rounded-full", size === 40 ? "h-10 w-10" : "h-9 w-9", className)}
-      style={{ background: `color-mix(in srgb, ${color} 14%, transparent)`, color }}
+      className={cn("inline-flex shrink-0 items-center justify-center rounded-xl", size === 40 ? "h-10 w-10" : "h-9 w-9", className)}
+      style={{ background: `color-mix(in srgb, ${color} 13%, transparent)`, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${color} 18%, transparent)`, color }}
     >
       <Icon className={size === 40 ? "h-5 w-5" : "h-[18px] w-[18px]"} />
     </span>
@@ -360,14 +408,14 @@ export function Dot({ color }: { color: string }) {
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div aria-hidden="true" className={cn("animate-pulse rounded-xl bg-surface-muted", className)} />;
+  return <div aria-hidden="true" className={cn("animate-pulse rounded-xl bg-gradient-to-r from-surface-muted via-surface to-surface-muted bg-[length:200%_100%]", className)} />;
 }
 
 export function EmptyState({ icon, text, action }: { icon: LucideIcon; text: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-3 py-8 text-center">
-      <IconCircle icon={icon} color="var(--muted-foreground)" size={40} />
-      <p className="text-sm text-muted-foreground">{text}</p>
+    <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border-strong/70 bg-surface-muted/40 px-4 py-9 text-center">
+      <IconCircle icon={icon} color="var(--accent)" size={40} />
+      <p className="max-w-xs text-sm text-muted-foreground">{text}</p>
       {action}
     </div>
   );

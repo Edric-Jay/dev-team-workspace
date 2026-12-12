@@ -43,3 +43,6 @@ next-env.d.ts
 
 # android build outputs
 /dist/
+
+# sample import files (bank exports hold personal data)
+/import-samples/

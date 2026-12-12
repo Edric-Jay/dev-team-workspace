@@ -27,7 +27,6 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { ScheduleForm } from "@/components/dialogs";
 import { BucketMeter, ForecastStatus } from "@/components/finance";
@@ -57,7 +56,7 @@ import { figuresForBucket } from "@/lib/domain/budget";
 import { paydayWorkspaceState } from "@/lib/domain/periods";
 import { debtStatus, dueWithin30Days, frequencyLabel, nextUnpaid, occurrenceInfo, paymentProgress, unpaidOverdue } from "@/lib/domain/bills";
 import { CSV_HEADER, toCsv, type ParsedRow } from "@/lib/domain/csv";
-import { addDays, formatDisplayDate, formatMonthYear, parseISODate, todayISO } from "@/lib/domain/dates";
+import { addDays, diffDays, formatDisplayDate, formatMonthYear, parseISODate, todayISO } from "@/lib/domain/dates";
 import { accountBalance, accountSignedAmount, filterTransactions, groupByDay, periodCashFlow, type LedgerFilters } from "@/lib/domain/ledger";
 import { formatMoney, parseMoneyInput, roundMoney } from "@/lib/domain/money";
 import { SHARE_BUCKETS, paydayForecast, shareLimits } from "@/lib/domain/plan";
@@ -99,10 +98,10 @@ export function PageGate({
   const waiting = !hydrated || mode === "loading" || (!data && !error);
   const ready = hydrated && data && !error;
   return (
-    <motion.section initial={false} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} className="grid min-w-0 gap-4">
+    <section className="grid min-w-0 gap-4">
       <header className="grid min-w-0 gap-3">
         <div className="flex min-h-10 min-w-0 items-center justify-between gap-3">
-          <h1 className="min-w-0 truncate text-xl font-semibold md:text-2xl">{title}</h1>
+          <h1 className="min-w-0 truncate text-2xl font-extrabold tracking-[-0.025em] md:text-[28px]">{title}</h1>
           {ready ? action : null}
         </div>
         {ready && showPeriod ? <PeriodControl /> : null}
@@ -125,8 +124,9 @@ export function PageGate({
           <Button type="button" variant="outline" onClick={retry}>Retry</Button>
         </div>
       ) : null}
-      {ready ? children(data) : null}
-    </motion.section>
+      {/* Content rises in once, when it replaces the skeleton. */}
+      {ready ? <div className="animate-rise-in grid min-w-0 gap-4">{children(data)}</div> : null}
+    </section>
   );
 }
 
@@ -257,9 +257,9 @@ function LedgerList({ data, rows, onEdit, signedForAccount }: { data: WorkspaceD
 
 function StatTile({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
-    <Card className="flex items-center justify-between gap-3 py-3 sm:grid sm:items-start sm:gap-1 md:py-4">
-      <h2 className="text-xs text-muted-foreground">{label}</h2>
-      <p className={cn("amount truncate text-base font-semibold", tone)}>{value}</p>
+    <Card className="flex items-center justify-between gap-3 py-3 sm:grid sm:items-start sm:gap-1.5 md:py-4">
+      <h2 className="text-xs font-semibold tracking-[0.04em] text-muted-foreground uppercase">{label}</h2>
+      <p className={cn("amount truncate text-lg font-bold md:text-xl", tone)}>{value}</p>
     </Card>
   );
 }
@@ -307,22 +307,52 @@ export function OverviewScreen() {
         const recent = sortNewest(rows).slice(0, 5);
         return (
           <div className="grid min-w-0 gap-4">
-            <Card className="md:p-6">
-              <p className="text-sm text-muted-foreground">Left to spend</p>
+            <section aria-label="Left to spend" className="hero-surface min-w-0 rounded-[24px] p-5 shadow-pop md:p-7">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-semibold text-white/80">Left to spend</p>
+                {(() => {
+                  const daysLeft = diffDays(period.end, todayISO()) + 1;
+                  if (daysLeft < 1) return null;
+                  return (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-1 text-xs font-semibold text-white/90 ring-1 ring-white/15">
+                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-highlight" />
+                      {daysLeft === 1 ? "Last day of this payday" : `${daysLeft} days to the next payday`}
+                    </span>
+                  );
+                })()}
+              </div>
               {forecast.plannedTakeHome !== null && forecast.leftToSpend !== null ? (
                 <>
-                  <p className={cn("amount mt-1 truncate text-[32px] leading-tight font-semibold md:text-4xl", forecast.leftToSpend < 0 && "text-negative")}>
+                  <p className="amount mt-2 truncate text-[38px] leading-none font-extrabold tracking-[-0.03em] md:text-5xl">
                     {formatMoney(forecast.leftToSpend, data.currency)}
                   </p>
-                  <p className="amount mt-1 text-xs text-muted-foreground">{formatMoney(forecast.plannedTakeHome, data.currency)} planned</p>
+                  {(() => {
+                    const planned = forecast.plannedTakeHome;
+                    const used = planned > 0 ? Math.min(100, Math.max(0, ((planned - forecast.leftToSpend) / planned) * 100)) : 0;
+                    return (
+                      <div className="mt-5 grid gap-2">
+                        <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-white/15">
+                          <div className="progress-fill h-full rounded-full bg-highlight" style={{ width: `${forecast.leftToSpend < 0 ? 100 : used}%` }} />
+                        </div>
+                        <p className="amount flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-white/75">
+                          <span>{formatMoney(planned, data.currency)} planned take-home</span>
+                          {forecast.leftToSpend < 0 ? (
+                            <span className="rounded-full bg-white px-2 py-0.5 font-semibold text-negative">Over plan</span>
+                          ) : (
+                            <span>{Math.round(used)}% used</span>
+                          )}
+                        </p>
+                      </div>
+                    );
+                  })()}
                 </>
               ) : (
-                <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xl font-semibold md:text-2xl">No plan yet</p>
-                  <Button asChild variant="soft"><Link href="/budgets#plan">Set plan</Link></Button>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-2xl font-extrabold tracking-[-0.02em] md:text-3xl">No plan yet</p>
+                  <Button asChild className="bg-white text-[#1e1b4b] shadow-none hover:bg-white/90"><Link href="/budgets#plan">Set plan</Link></Button>
                 </div>
               )}
-            </Card>
+            </section>
             <div className="grid gap-3 sm:grid-cols-3">
               <StatTile label="Income" value={formatMoney(flow.income, data.currency, flow.income === 0 ? "auto" : "always")} tone={flow.income > 0 ? "text-positive" : undefined} />
               <StatTile label="Expenses" value={formatMoney(-flow.expenses, data.currency, flow.expenses === 0 ? "auto" : "always")} />
@@ -836,29 +866,31 @@ export function PlannerScreen() {
                       const next = nextUnpaid(bill, data, today);
                       const debt = debtStatus(bill, data);
                       return (
-                        <li key={bill.id} className="group flex items-center gap-3">
-                          <IconCircle icon={CalendarClock} color="var(--accent)" />
-                          <div className="flex min-h-14 min-w-0 flex-1 items-center gap-2 border-b border-border group-last:border-b-0">
-                            <div className="grid min-w-0 flex-1">
-                              <span className="flex min-w-0 items-center gap-2">
-                                <span className="truncate text-sm font-medium">{bill.name}</span>
-                                {debt?.paidOff ? <Badge tone="positive">Paid off</Badge> : null}
+                        <li key={bill.id} className="group flex items-start gap-3">
+                          <IconCircle icon={CalendarClock} color="var(--accent)" className="mt-2" />
+                          <div className="flex min-h-14 min-w-0 flex-1 items-start gap-1 border-b border-border py-2.5 group-last:border-b-0">
+                            <div className="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
+                              <span className="flex min-w-0 items-baseline gap-2">
+                                <span className="flex min-w-0 flex-1 items-center gap-2">
+                                  <span className="truncate text-sm font-medium">{bill.name}</span>
+                                  {debt?.paidOff ? <Badge tone="positive">Paid off</Badge> : null}
+                                </span>
+                                <span className="amount shrink-0 text-sm font-medium">{formatMoney(bill.expectedAmount, data.currency)}</span>
                               </span>
-                              <span className="text-xs text-muted-foreground">{frequencyLabel(bill)} · {paymentProgress(bill, data)}</span>
+                              <span className="min-w-0 text-xs text-muted-foreground">{frequencyLabel(bill)} · {paymentProgress(bill, data)}</span>
                               {debt ? (
-                                <span className="mt-1 grid gap-1">
+                                <span className="mt-1 grid min-w-0 grid-cols-1 gap-1">
                                   <ProgressBar percent={debt.progress * 100} color={debt.paidOff ? "var(--positive)" : "var(--accent)"} />
-                                  <span className="amount text-xs text-muted-foreground">
+                                  <span className="min-w-0 text-xs tabular-nums text-muted-foreground">
                                     {debt.paidOff
                                       ? `Paid off · ${formatMoney(debt.paid, data.currency)} repaid`
                                       : `Remaining: ${formatMoney(debt.remaining, data.currency)} · about ${debt.paymentsLeft} ${debt.paymentsLeft === 1 ? "payment" : "payments"} left`}
                                   </span>
                                 </span>
                               ) : null}
-                              {debt?.paidOff ? null : <span className="text-xs text-muted-foreground">{next ? `Next unpaid: ${formatDisplayDate(next)}` : "Ended"}</span>}
+                              {debt?.paidOff ? null : <span className="min-w-0 text-xs text-muted-foreground">{next ? `Next unpaid: ${formatDisplayDate(next)}` : "Ended"}</span>}
                             </div>
-                            <span className="amount text-sm font-medium">{formatMoney(bill.expectedAmount, data.currency)}</span>
-                            <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${bill.name}`} title="Edit" onClick={() => workspace.openDialog({ kind: "bill", id: bill.id })}>
+                            <Button type="button" variant="ghost" size="icon" className="-mt-1.5 shrink-0" aria-label={`Edit ${bill.name}`} title="Edit" onClick={() => workspace.openDialog({ kind: "bill", id: bill.id })}>
                               <Pencil aria-hidden="true" />
                             </Button>
                           </div>
