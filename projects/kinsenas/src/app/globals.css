@@ -472,6 +472,29 @@ select.control-select {
   animation: kin-rise-in 260ms var(--ease-out-soft) both;
 }
 
+/* Skeletons: a soft light sweeps across, so loading reads as "on its way" rather than frozen. */
+@keyframes kin-shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background-color: var(--surface-muted);
+  background-image: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--surface) 70%, transparent) 50%, transparent 70%);
+  background-size: 200% 100%;
+  animation: kin-shimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer {
+    animation: none;
+  }
+}
+
 /* Progress bars grow to a new value instead of jumping. */
 .progress-fill {
   transition: width 500ms var(--ease-out-soft);

@@ -5,9 +5,10 @@ import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Check, X, type LucideIcon } from "lucide-react";
-import { useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type RefObject, type TextareaHTMLAttributes } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type RefObject, type TextareaHTMLAttributes } from "react";
 import { evaluateAmount, hasOperator } from "@/lib/domain/calc";
 import { currencySymbol } from "@/lib/domain/money";
+import { AnimatePresence, motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
 export const buttonVariants = cva(
@@ -32,15 +33,72 @@ export const buttonVariants = cva(
   },
 );
 
-export function Button({
-  className,
-  variant,
-  size,
-  asChild = false,
-  ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot : "button";
-  return <Comp className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+/** A small spinning ring in the current text color. */
+export function Spinner({ className }: { className?: string }) {
+  return <span aria-hidden="true" className={cn("inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent", className)} />;
+}
+
+/**
+ * Runs an async action and says whether it is still running, for forms and controls that aren't a Button
+ * (a Button does this by itself when its onClick returns a promise).
+ */
+export function usePending(): [boolean, <T>(action: () => Promise<T>) => Promise<T | undefined>] {
+  const [pending, setPending] = useState(false);
+  const run = useCallback(async <T,>(action: () => Promise<T>) => {
+    setPending(true);
+    try {
+      return await action();
+    } finally {
+      setPending(false);
+    }
+  }, []);
+  return [pending, run];
+}
+
+type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick"> &
+  VariantProps<typeof buttonVariants> & {
+    asChild?: boolean;
+    /** Shows the working state: a spinner in place of the label, disabled, aria-busy. */
+    pending?: boolean;
+    /** An action that returns a promise shows the working state until it settles, and can't be pressed twice. */
+    onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void | Promise<unknown>;
+  };
+
+export function Button({ className, variant, size, asChild = false, pending = false, onClick, disabled, children, ...props }: ButtonProps) {
+  const [running, setRunning] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  if (asChild) {
+    return <Slot className={cn(buttonVariants({ variant, size }), className)} onClick={onClick} {...props}>{children}</Slot>;
+  }
+  const busy = pending || running;
+  return (
+    <button
+      className={cn(buttonVariants({ variant, size }), "relative", busy && "disabled:opacity-100", className)}
+      disabled={disabled || busy}
+      aria-busy={busy || undefined}
+      onClick={(event) => {
+        const result = onClick?.(event);
+        if (result && typeof (result as Promise<unknown>).then === "function") {
+          setRunning(true);
+          void (result as Promise<unknown>).finally(() => { if (mounted.current) setRunning(false); });
+        }
+      }}
+      {...props}
+    >
+      {/* The label keeps its width while the spinner shows, so the button doesn't jump. */}
+      <span className={cn("contents", busy && "invisible")}>{children}</span>
+      {busy ? (
+        <span className="absolute inset-0 grid place-items-center">
+          <Spinner />
+          <span className="sr-only">Working…</span>
+        </span>
+      ) : null}
+    </button>
+  );
 }
 
 /* 16px text on phones keeps iOS Safari from zooming into a focused field; 14px from the sm breakpoint. */
@@ -135,8 +193,19 @@ export function MoneyInput({
           {result === null ? "Finish the sum to see the amount." : `= ${currencySymbol(currency)}${result.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
         </p>
       ) : null}
+      <AnimatePresence initial={false}>
       {focused ? (
-        <div className="flex gap-1.5" role="group" aria-label="Math keys">
+        <motion.div
+          key="math-keys"
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: "auto" }}
+          exit={{ opacity: 0, height: 0 }}
+          transition={{ duration: 0.16 }}
+          // A little room inside the clip for the keys' focus rings.
+          className="-m-0.5 flex gap-1.5 overflow-hidden p-0.5"
+          role="group"
+          aria-label="Math keys"
+        >
           {OPERATOR_KEYS.map((item) => (
             <button
               key={item.key}
@@ -162,8 +231,9 @@ export function MoneyInput({
           >
             =
           </button>
-        </div>
+        </motion.div>
       ) : null}
+      </AnimatePresence>
     </div>
   );
 }
@@ -182,6 +252,7 @@ export function ChipGroup({
   onChange: (value: string) => void;
   className?: string;
 }) {
+  const groupId = useId();
   return (
     <fieldset className={cn("grid min-w-0 gap-1.5", className)}>
       <legend className="mb-1.5 text-sm font-medium">{label}</legend>
@@ -196,11 +267,13 @@ export function ChipGroup({
               disabled={option.disabled}
               onClick={() => onChange(option.value)}
               className={cn(
-                "min-h-9 rounded-full border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40",
-                chosen ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface hover:border-border-strong hover:bg-surface-muted",
+                "relative min-h-9 rounded-full border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40",
+                chosen ? "border-primary text-primary-foreground" : "border-border bg-surface hover:border-border-strong hover:bg-surface-muted",
               )}
             >
-              {option.label}
+              {/* The highlight slides from the old choice to the new one. */}
+              {chosen ? <motion.span layoutId={`${groupId}-chosen`} aria-hidden="true" className="absolute inset-0 rounded-full bg-primary" transition={{ type: "spring", stiffness: 500, damping: 38 }} /> : null}
+              <span className="relative">{option.label}</span>
             </button>
           );
         })}
@@ -539,7 +612,7 @@ export function Dot({ color }: { color: string }) {
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div aria-hidden="true" className={cn("animate-pulse rounded-xl bg-gradient-to-r from-surface-muted via-surface to-surface-muted bg-[length:200%_100%]", className)} />;
+  return <div aria-hidden="true" className={cn("skeleton-shimmer rounded-xl", className)} />;
 }
 
 export function EmptyState({ icon, text, action }: { icon: LucideIcon; text: string; action?: ReactNode }) {

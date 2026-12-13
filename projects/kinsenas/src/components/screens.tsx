@@ -40,6 +40,8 @@ import { CategoryBreakdownCard, TakeHomeCard } from "@/components/reports";
 import { BillCalendar } from "@/components/bill-calendar";
 import { SpendingCalendar } from "@/components/spending-calendar";
 import { SpendingTrendCard } from "@/components/spending-trend";
+import { PageSkeleton, type SkeletonKind } from "@/components/skeletons";
+import { AnimatePresence, motion } from "framer-motion";
 import { BackupActions } from "@/components/backup";
 import { InstallAppButton } from "@/components/pwa";
 import { PayeeRulesCard } from "@/components/payee-rules-card";
@@ -60,7 +62,7 @@ import {
   ProgressBar,
   SectionTitle,
   Select,
-  Skeleton,
+  usePending,
   Switch,
 } from "@/components/ui";
 import { useWorkspace } from "@/components/workspace";
@@ -99,11 +101,14 @@ export function PageGate({
   title,
   action,
   showPeriod = false,
+  skeleton = "cards",
   children,
 }: {
   title: string;
   action?: React.ReactNode;
   showPeriod?: boolean;
+  /** The placeholder shape shown while the workspace loads. */
+  skeleton?: SkeletonKind;
   children: (data: WorkspaceData) => React.ReactNode;
 }) {
   const { mode, data, error, retry } = useWorkspace();
@@ -119,26 +124,37 @@ export function PageGate({
         </div>
         {ready && showPeriod ? <PeriodControl /> : null}
       </header>
-      {waiting ? (
-        <div className="grid gap-3">
-          <p role="status" className="sr-only">Loading {title}…</p>
-          <Skeleton className="h-32 rounded-2xl" />
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Skeleton className="h-16 rounded-2xl" />
-            <Skeleton className="h-16 rounded-2xl" />
-            <Skeleton className="h-16 rounded-2xl" />
-          </div>
-          <Skeleton className="h-48 rounded-2xl" />
-        </div>
-      ) : null}
+      {waiting ? <p role="status" className="sr-only">Loading {title}…</p> : null}
       {hydrated && !data && error ? (
         <div role="alert" className="flex flex-wrap items-center gap-3">
           <p className="text-sm">Couldn&apos;t load {title}. {error}</p>
           <Button type="button" variant="outline" onClick={retry}>Retry</Button>
         </div>
       ) : null}
-      {/* Content rises in once, when it replaces the skeleton. */}
-      {ready ? <div className="animate-rise-in grid min-w-0 gap-4">{children(data)}</div> : null}
+      {/* The skeleton fades in only if loading takes a moment (no flash on a quick load); the content then
+          rises in where it was. Reduced motion keeps the fades and drops the movement (MotionConfig). */}
+      <AnimatePresence mode="wait" initial={false}>
+        {waiting ? (
+          <motion.div
+            key="skeleton"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { delay: 0.15, duration: 0.2 } }}
+            exit={{ opacity: 0, transition: { duration: 0.12 } }}
+          >
+            <PageSkeleton kind={skeleton} />
+          </motion.div>
+        ) : ready ? (
+          <motion.div
+            key="content"
+            className="grid min-w-0 gap-4"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {children(data)}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </section>
   );
 }
@@ -267,7 +283,13 @@ function LedgerRow({ data, transaction, onEdit, signedForAccount }: { data: Work
   }
   const trayButton = "flex h-full flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
   return (
-    <li
+    <motion.li
+      // A new row (an add or a duplicate) opens in; a deleted one folds away (AnimatePresence in LedgerList).
+      layout="position"
+      initial={{ opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: "auto" }}
+      exit={{ opacity: 0, height: 0 }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
       className="group relative overflow-hidden rounded-xl"
       onPointerDown={(event) => {
         if (event.pointerType === "mouse") return;
@@ -312,7 +334,7 @@ function LedgerRow({ data, transaction, onEdit, signedForAccount }: { data: Work
         aria-hidden={!open}
         inert={!open}
       >
-        <button type="button" className={cn(trayButton, "bg-surface-muted text-foreground")} onClick={() => void duplicate()}>
+        <button type="button" className={cn(trayButton, "bg-surface-muted text-foreground")} onClick={() => duplicate()}>
           <Copy aria-hidden="true" className="h-4 w-4" /> Duplicate
         </button>
         <button
@@ -323,7 +345,7 @@ function LedgerRow({ data, transaction, onEdit, signedForAccount }: { data: Work
         >
           <Tag aria-hidden="true" className="h-4 w-4" /> Category
         </button>
-        <button type="button" className={cn(trayButton, "bg-negative text-background")} onClick={() => void remove()}>
+        <button type="button" className={cn(trayButton, "bg-negative text-background")} onClick={() => remove()}>
           <Trash2 aria-hidden="true" className="h-4 w-4" /> {confirming ? "Confirm" : "Delete"}
         </button>
       </div>
@@ -357,7 +379,7 @@ function LedgerRow({ data, transaction, onEdit, signedForAccount }: { data: Work
           <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
         </button>
       </div>
-    </li>
+    </motion.li>
   );
 }
 
@@ -375,9 +397,11 @@ function LedgerList({ data, rows, onEdit, signedForAccount }: { data: WorkspaceD
               <span className="amount text-xs text-muted-foreground">{formatMoney(net, data.currency, net === 0 ? "auto" : "always")}</span>
             </div>
             <ul>
-              {group.items.map((transaction) => (
-                <LedgerRow key={transaction.id} data={data} transaction={transaction} onEdit={onEdit} signedForAccount={signedForAccount} />
-              ))}
+              <AnimatePresence initial={false}>
+                {group.items.map((transaction) => (
+                  <LedgerRow key={transaction.id} data={data} transaction={transaction} onEdit={onEdit} signedForAccount={signedForAccount} />
+                ))}
+              </AnimatePresence>
             </ul>
           </section>
         );
@@ -405,6 +429,7 @@ export function OverviewScreen() {
     <PageGate
       title="Overview"
       showPeriod
+      skeleton="overview"
       action={<HeaderAction icon={Plus} label="Add transaction" onClick={() => workspace.openDialog({ kind: "expense" })} />}
     >
       {(data) => {
@@ -693,6 +718,7 @@ export function TransactionsScreen() {
   return (
     <PageGate
       title="Transactions"
+      skeleton="list"
       action={<HeaderAction icon={Plus} label="Add transaction" onClick={() => workspace.openDialog({ kind: "expense" })} />}
     >
       {(data) => {
@@ -961,7 +987,7 @@ function BucketCard({ data, bucketId }: { data: WorkspaceData; bucketId: string 
           variant="outline"
           className="h-11"
           disabled={parsed === null || parsed < 0}
-          onClick={() => void workspace.saveBucketPeriod({ bucketId, periodStart: period.start, limitAmount: parsed ?? 0, rolloverEnabled: rollover }).then((result) => setMessage(result.ok ? null : result.error))}
+          onClick={() => workspace.saveBucketPeriod({ bucketId, periodStart: period.start, limitAmount: parsed ?? 0, rolloverEnabled: rollover }).then((result) => setMessage(result.ok ? null : result.error))}
         >
           Save limit
         </Button>
@@ -1015,7 +1041,7 @@ function PlanForm() {
           })}
         </ul>
         {message ? <p role="alert" className="text-sm text-negative">{message}</p> : null}
-        <Button type="button" disabled={!ready} onClick={() => void workspace.savePlan({ periodStart: period.start, plannedTakeHome: planned ?? 0 }).then((result) => setMessage(result.ok ? null : result.error))}>Save plan</Button>
+        <Button type="button" disabled={!ready} onClick={() => workspace.savePlan({ periodStart: period.start, plannedTakeHome: planned ?? 0 }).then((result) => setMessage(result.ok ? null : result.error))}>Save plan</Button>
       </div>
     </Card>
   );
@@ -1208,7 +1234,7 @@ function AccountRow({ data, account, today }: { data: WorkspaceData; account: Wo
         </Link>
         <span className={cn("amount text-sm font-medium", balance < 0 && "text-negative")}>{formatMoney(balance, data.currency)}</span>
         {account.archived ? null : (
-          <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={`Archive ${account.name}`} title="Archive" onClick={() => void workspace.archiveAccount(account.id)}>
+          <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={`Archive ${account.name}`} title="Archive" onClick={() => workspace.archiveAccount(account.id)}>
             <Archive aria-hidden="true" />
           </Button>
         )}
@@ -1269,6 +1295,7 @@ export function AccountDetailScreen() {
   return (
     <PageGate
       title="Account"
+      skeleton="list"
       action={<Button asChild variant="ghost"><Link href="/accounts"><ArrowLeft aria-hidden="true" /> Accounts</Link></Button>}
     >
       {(data) => {
@@ -1303,6 +1330,7 @@ function CategoryList({ data, kind }: { data: WorkspaceData; kind: CategoryKind 
   const workspace = useWorkspace();
   const [name, setName] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [adding, runAdd] = usePending();
   const title = kind === "income" ? "Income categories" : "Expense categories";
   const inputId = `new-${kind}-category`;
   const categories = data.categories.filter((category) => category.kind === kind);
@@ -1316,16 +1344,16 @@ function CategoryList({ data, kind }: { data: WorkspaceData; kind: CategoryKind 
         className="mt-3 flex items-end gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          void workspace.saveCategory(name, kind).then((result) => {
+          void runAdd(() => workspace.saveCategory(name, kind).then((result) => {
             if (result.ok) {
               setName("");
               setMessage(null);
             } else setMessage(result.error);
-          });
+          }));
         }}
       >
         <div className="min-w-0 flex-1"><Field label={kind === "income" ? "New income category" : "New expense category"} htmlFor={inputId}><Input id={inputId} value={name} onChange={(event) => setName(event.target.value)} /></Field></div>
-        <Button type="submit" className="h-11"><Plus aria-hidden="true" /> Add</Button>
+        <Button type="submit" className="h-11" pending={adding}><Plus aria-hidden="true" /> Add</Button>
       </form>
       {message ? <p role="alert" className="mt-2 text-sm text-negative">{message}</p> : null}
       <ul className="mt-3">
@@ -1341,7 +1369,7 @@ function CategoryList({ data, kind }: { data: WorkspaceData; kind: CategoryKind 
                   {category.archived ? <Badge>Archived</Badge> : null}
                 </Link>
                 {category.archived ? null : (
-                  <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={`Archive ${category.name}`} title="Archive" onClick={() => void workspace.archiveCategory(category.id)}>
+                  <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={`Archive ${category.name}`} title="Archive" onClick={() => workspace.archiveCategory(category.id)}>
                     <Archive aria-hidden="true" />
                   </Button>
                 )}
@@ -1443,6 +1471,7 @@ export function SettingsScreen() {
 
 export function AuthScreen() {
   const workspace = useWorkspace();
+  const [submitting, runSubmit] = usePending();
   const router = useRouter();
   const [mode, setMode] = useState<"sign-in" | "create" | "reset">("sign-in");
   const [email, setEmail] = useState("");
@@ -1520,13 +1549,13 @@ export function AuthScreen() {
       </div>
       {workspace.bootError ? <p role="alert" className="text-sm text-negative">{workspace.bootError}</p> : null}
       <Card>
-        <form className="grid gap-4" onSubmit={(event) => void submit(event)}>
+        <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); void runSubmit(() => submit(event)); }}>
           <Field label="Email" htmlFor="auth-email"><Input id="auth-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
           {mode === "reset" ? null : <Field label="Password" htmlFor="auth-password"><Input id="auth-password" type="password" autoComplete={mode === "create" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} /></Field>}
           {message ? <p role="status" className="text-sm">{message}</p> : null}
-          <Button type="submit" className="h-11">{mode === "create" ? "Create account" : mode === "reset" ? "Send reset link" : "Sign in"}</Button>
+          <Button type="submit" className="h-11" pending={submitting}>{mode === "create" ? "Create account" : mode === "reset" ? "Send reset link" : "Sign in"}</Button>
           {showResend && mode !== "reset" ? (
-            <Button type="button" variant="outline" disabled={cooldown > 0} onClick={() => void resend()}>
+            <Button type="button" variant="outline" disabled={cooldown > 0} onClick={() => resend()}>
               {cooldown > 0 ? `Resend confirmation (${cooldown}s)` : "Resend confirmation"}
             </Button>
           ) : null}
@@ -1560,7 +1589,7 @@ export function ResetPasswordScreen() {
       <Card className="grid gap-4">
         <Field label="New password" htmlFor="new-password"><Input id="new-password" type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
         {message ? <p role="status" className="text-sm">{message}</p> : null}
-        <Button type="button" onClick={() => void workspace.updatePassword(password).then((result) => setMessage(result.ok ? "Password updated. You can return to Kinsenas." : result.error))}>Update password</Button>
+        <Button type="button" onClick={() => workspace.updatePassword(password).then((result) => setMessage(result.ok ? "Password updated. You can return to Kinsenas." : result.error))}>Update password</Button>
       </Card>
     </main>
   );

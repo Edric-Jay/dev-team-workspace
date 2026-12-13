@@ -2,7 +2,7 @@
 
 import { Pencil, Plus, Trash2, Wand2 } from "lucide-react";
 import { useId, useState } from "react";
-import { Badge, Button, Card, Field, Input, SectionTitle, Select } from "@/components/ui";
+import { Badge, Button, Card, Field, Input, SectionTitle, Select, usePending } from "@/components/ui";
 import { useWorkspace } from "@/components/workspace";
 import { PAYEE_RULES_UNAVAILABLE, RULE_PATTERN_MAX } from "@/lib/domain/payee-rules";
 import type { CategoryKind, PayeeRule, WorkspaceData } from "@/lib/domain/types";
@@ -22,6 +22,7 @@ export function PayeeRulesCard({ data }: { data: WorkspaceData }) {
   const categories = data.categories.filter((category) => category.kind === draft.kind && (!category.archived || category.id === draft.categoryId));
   const buckets = data.buckets.filter((bucket) => !bucket.archived || bucket.id === draft.bucketId);
 
+  const [saving, runSave] = usePending();
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const result = await workspace.savePayeeRule({
@@ -55,7 +56,7 @@ export function PayeeRulesCard({ data }: { data: WorkspaceData }) {
       {data.payeeRulesUnavailable ? (
         <p role="status" className="mt-3 rounded-xl bg-warning-soft px-3 py-2 text-sm text-warning">{PAYEE_RULES_UNAVAILABLE}</p>
       ) : (
-        <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={(event) => void submit(event)}>
+        <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); void runSave(() => submit(event)); }}>
           <Field label="Type" htmlFor={`${formId}-kind`}>
             <Select
               id={`${formId}-kind`}
@@ -91,7 +92,7 @@ export function PayeeRulesCard({ data }: { data: WorkspaceData }) {
             </Field>
           ) : null}
           <div className="flex flex-wrap gap-2 sm:col-span-2">
-            <Button type="submit">{draft.id ? <><Pencil aria-hidden="true" /> Save rule</> : <><Plus aria-hidden="true" /> Add rule</>}</Button>
+            <Button type="submit" pending={saving}>{draft.id ? <><Pencil aria-hidden="true" /> Save rule</> : <><Plus aria-hidden="true" /> Add rule</>}</Button>
             {draft.id ? <Button type="button" variant="ghost" onClick={() => { setDraft(EMPTY); setMessage(null); }}>Cancel</Button> : null}
           </div>
         </form>
@@ -120,7 +121,7 @@ export function PayeeRulesCard({ data }: { data: WorkspaceData }) {
                 className="text-muted-foreground"
                 aria-label={`Delete rule ${rule.pattern}`}
                 title="Delete"
-                onClick={() => void workspace.deletePayeeRule(rule.id).then((result) => {
+                onClick={() => workspace.deletePayeeRule(rule.id).then((result) => {
                   setMessage(result.ok ? null : result.error);
                   if (result.ok && draft.id === rule.id) setDraft(EMPTY);
                 })}

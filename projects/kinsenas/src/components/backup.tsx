@@ -101,7 +101,7 @@ export function BackupActions({ data }: { data: WorkspaceData }) {
             ))}
           </ul>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" disabled={busy} onClick={() => void restore()}>Restore these records</Button>
+            <Button type="button" disabled={busy} onClick={() => restore()}>Restore these records</Button>
             <Button type="button" variant="ghost" onClick={() => setPending(null)}>Cancel</Button>
           </div>
         </div>

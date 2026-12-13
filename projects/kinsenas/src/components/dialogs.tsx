@@ -24,7 +24,7 @@ import { describeSchedule, finalOccurrence, nextOccurrences, occurrenceInfo, sch
 import { formatMoney, parseMoneyInput, roundMoney } from "@/lib/domain/money";
 import { canSaveTransaction, leftToAssign } from "@/lib/domain/validation";
 import { inputFromTransaction, type TransactionInput } from "@/lib/domain/mutate";
-import { Badge, Button, buttonVariants, Checkbox, ChipGroup, Dialog, Field, Input, Label, MoneyInput, Select, Switch, TextArea } from "@/components/ui";
+import { Badge, Button, buttonVariants, Checkbox, ChipGroup, Dialog, Field, Input, Label, MoneyInput, Select, Switch, TextArea, usePending } from "@/components/ui";
 import { matchKnownPayee, ownAccountFor, readReceipt } from "@/lib/domain/receipt";
 import { matchPayeeRule, ruleChoice } from "@/lib/domain/payee-rules";
 import { paydaysUntil } from "@/lib/domain/goals";
@@ -105,7 +105,7 @@ function RecategorizeDialog({ id }: { id: string }) {
         />
       ) : null}
       {message ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
-      <Button type="button" disabled={!categoryId || (expense && !bucketId)} onClick={() => void save()}>Save</Button>
+      <Button type="button" disabled={!categoryId || (expense && !bucketId)} onClick={() => save()}>Save</Button>
     </Dialog>
   );
 }
@@ -601,7 +601,7 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
                 >
                   Use {saved.payee || "saved expense"} ({formatMoney(saved.amount, currency)})
                 </button>
-                <Button type="button" variant="ghost" aria-label={`Unpin ${saved.payee || "saved expense"}`} onClick={() => void workspace.deleteSavedExpense(saved.id)}><PinOff aria-hidden="true" /> Unpin</Button>
+                <Button type="button" variant="ghost" aria-label={`Unpin ${saved.payee || "saved expense"}`} onClick={() => workspace.deleteSavedExpense(saved.id)}><PinOff aria-hidden="true" /> Unpin</Button>
               </li>
             ))}
           </ul>
@@ -611,13 +611,13 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
       {check.ok ? null : <ul className="text-sm text-muted-foreground">{check.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>}
       {message ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={!check.ok} onClick={() => void save()}>{fromReceipt ? (type === "transfer" ? "Add transfer" : type === "income" ? "Add income" : "Add expense") : "Save"}</Button>
+        <Button type="button" disabled={!check.ok} onClick={() => save()}>{fromReceipt ? (type === "transfer" ? "Add transfer" : type === "income" ? "Add income" : "Add expense") : "Save"}</Button>
         {existing ? <Button type="button" variant="destructive" onClick={() => setConfirmDelete(true)}><Trash2 aria-hidden="true" /> Delete</Button> : null}
       </div>
       {confirmDelete && existing ? (
         <div className="grid gap-2 rounded-lg border border-border p-3">
           <p>Delete this transaction? An expense is removed from bucket spent. A savings transfer reduces that goal.</p>
-          <Button type="button" variant="destructive" onClick={() => void workspace.deleteTransaction(existing.id).then((result) => result.ok ? workspace.closeDialog() : setMessage(result.error))}><Trash2 aria-hidden="true" /> Confirm delete</Button>
+          <Button type="button" variant="destructive" onClick={() => workspace.deleteTransaction(existing.id).then((result) => result.ok ? workspace.closeDialog() : setMessage(result.error))}><Trash2 aria-hidden="true" /> Confirm delete</Button>
         </div>
       ) : null}
     </Dialog>
@@ -701,7 +701,7 @@ export function ScheduleForm({ year, month, onDone }: { year?: number; month?: n
           {message}
         </p>
       ) : null}
-      <Button type="button" disabled={!valid} onMouseDown={(event) => event.preventDefault()} onClick={() => void save()}>
+      <Button type="button" disabled={!valid} onMouseDown={(event) => event.preventDefault()} onClick={() => save()}>
         Save {label}
       </Button>
       <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -743,7 +743,7 @@ function AccountDialog() {
         <MoneyInput id={`${formId}-open`} currency={workspace.data?.currency ?? "PHP"} value={opening} onChange={(event) => setOpening(event.target.value)} />
       </Field>
       {message ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
-      <Button type="button" disabled={!name.trim() || amount === null} onClick={() => void workspace.saveAccount({ name, type, openingBalance: amount ?? 0 }).then((result) => result.ok ? workspace.closeDialog() : setMessage(result.error))}>Save account</Button>
+      <Button type="button" disabled={!name.trim() || amount === null} onClick={() => workspace.saveAccount({ name, type, openingBalance: amount ?? 0 }).then((result) => result.ok ? workspace.closeDialog() : setMessage(result.error))}>Save account</Button>
     </Dialog>
   );
 }
@@ -793,7 +793,7 @@ function LimitDialog() {
       </Field>
       <Switch checked={rollover} onCheckedChange={setRollover} label="Carry unused limit into the next payday period" />
       {message ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
-      <Button type="button" disabled={!ready} onClick={() => void save()}>Save limit</Button>
+      <Button type="button" disabled={!ready} onClick={() => save()}>Save limit</Button>
     </Dialog>
   );
 }
@@ -817,6 +817,7 @@ function ImportDialog({ files: sharedFiles }: { files?: File[] }) {
   const [shared] = useState(sharedFiles && sharedFiles.length > 0 ? sharedFiles : null);
   const [ruleNotice, setRuleNotice] = useState<string | null>(null);
   const sharedRead = useRef(false);
+  const [opening, runOpen] = usePending();
   const hasData = Boolean(data);
   useEffect(() => {
     if (!shared || !hasData || sharedRead.current) return;
@@ -1116,14 +1117,14 @@ function ImportDialog({ files: sharedFiles }: { files?: File[] }) {
           className="grid gap-3 rounded-2xl border border-border bg-surface p-4 shadow-card"
           onSubmit={(event) => {
             event.preventDefault();
-            if (password) void openPdf(pdf.file, password);
+            if (password) void runOpen(() => openPdf(pdf.file, password));
           }}
         >
           <Field label="PDF password" htmlFor="pdf-password" hint="Used only to open this file now. It is not saved.">
             <Input id="pdf-password" type="password" autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} />
           </Field>
           {pdf.error ? <p role="alert" className="text-sm text-destructive">{pdf.error}</p> : null}
-          <Button type="submit" disabled={!password}>Open PDF</Button>
+          <Button type="submit" disabled={!password} pending={opening}>Open PDF</Button>
         </form>
       ) : null}
       {pdf?.step === "ready" && plan ? (
@@ -1326,7 +1327,7 @@ function ImportDialog({ files: sharedFiles }: { files?: File[] }) {
             <Button
               type="button"
               disabled={saving || total === 0 || needs > 0 || Boolean(rangeError)}
-              onClick={() => void confirmStatement(plan.rows, plan.links, plan.createOther)}
+              onClick={() => confirmStatement(plan.rows, plan.links, plan.createOther)}
             >
               {saving ? "Importing…" : `Import ${total} ${total === 1 ? "row" : "rows"}`}
             </Button>
@@ -1347,7 +1348,7 @@ function ImportDialog({ files: sharedFiles }: { files?: File[] }) {
       ) : null}
       {message && pdf?.step !== "ready" ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
       {pdf ? null : (
-        <Button type="button" disabled={!parsed?.ok || csvRows.length === 0 || Boolean(rangeError)} onClick={() => { if (parsed?.ok) void confirm(csvRows); }}>
+        <Button type="button" disabled={!parsed?.ok || csvRows.length === 0 || Boolean(rangeError)} onClick={() => (parsed?.ok ? confirm(csvRows) : undefined)}>
           Confirm import
         </Button>
       )}
@@ -1506,7 +1507,7 @@ function BillDialog({ billId, draft }: { billId?: string; draft?: BillDraft }) {
             {handled.map((payment) => (
               <li key={payment.id} className="flex items-center justify-between gap-2 text-sm">
                 <span>{formatDisplayDate(payment.occurrenceDate)} · {payment.status === "paid" ? "Paid" : payment.status === "settled" ? "Marked fully paid" : "Skipped"}</span>
-                <Button type="button" variant="ghost" aria-label={`Undo ${payment.status} for ${formatDisplayDate(payment.occurrenceDate)}`} onClick={() => void workspace.removeBillPayment(payment.id).then((result) => { if (!result.ok) setMessage(result.error); })}>
+                <Button type="button" variant="ghost" aria-label={`Undo ${payment.status} for ${formatDisplayDate(payment.occurrenceDate)}`} onClick={() => workspace.removeBillPayment(payment.id).then((result) => { if (!result.ok) setMessage(result.error); })}>
                   <Undo2 aria-hidden="true" /> Undo
                 </Button>
               </li>
@@ -1517,13 +1518,13 @@ function BillDialog({ billId, draft }: { billId?: string; draft?: BillDraft }) {
       ) : null}
       {message ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={!ready} onClick={() => void save()}>Save bill</Button>
+        <Button type="button" disabled={!ready} onClick={() => save()}>Save bill</Button>
         {stored ? <Button type="button" variant="destructive" onClick={() => setConfirmDelete(true)}><Trash2 aria-hidden="true" /> Delete</Button> : null}
       </div>
       {confirmDelete && stored ? (
         <div className="grid gap-2 rounded-lg border border-border p-3">
           <p>Delete {stored.name}? Its paid and skipped marks go too. Expenses already recorded stay in your transactions.</p>
-          <Button type="button" variant="destructive" onClick={() => void workspace.deleteBill(stored.id).then((result) => result.ok ? workspace.closeDialog() : setMessage(result.error))}><Trash2 aria-hidden="true" /> Confirm delete</Button>
+          <Button type="button" variant="destructive" onClick={() => workspace.deleteBill(stored.id).then((result) => result.ok ? workspace.closeDialog() : setMessage(result.error))}><Trash2 aria-hidden="true" /> Confirm delete</Button>
         </div>
       ) : null}
     </Dialog>
@@ -1559,7 +1560,7 @@ function GoalDialog({ goalId }: { goalId?: string }) {
       <Field label="Saved" htmlFor={`${formId}-saved`}><MoneyInput id={`${formId}-saved`} currency={workspace.data?.currency ?? "PHP"} value={saved} onChange={(event) => setSaved(event.target.value)} /></Field>
       <Field label="Target date" htmlFor={`${formId}-date`} hint={goalHint(workspace.data, targetAmount, savedAmount, targetDate)}><Input id={`${formId}-date`} type="date" value={targetDate} onChange={(event) => setTargetDate(event.target.value)} /></Field>
       {message ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
-      <Button type="button" disabled={!name.trim() || targetAmount === null || savedAmount === null} onClick={() => void workspace.saveGoal({ id: existing?.id, name, targetAmount: targetAmount ?? 0, savedAmount: savedAmount ?? 0, targetDate: targetDate || null }).then((result) => result.ok ? workspace.closeDialog() : setMessage(result.error))}>Save goal</Button>
+      <Button type="button" disabled={!name.trim() || targetAmount === null || savedAmount === null} onClick={() => workspace.saveGoal({ id: existing?.id, name, targetAmount: targetAmount ?? 0, savedAmount: savedAmount ?? 0, targetDate: targetDate || null }).then((result) => result.ok ? workspace.closeDialog() : setMessage(result.error))}>Save goal</Button>
     </Dialog>
   );
 }
@@ -1658,7 +1659,7 @@ function LinkBillDialog({ billId, occurrenceDate }: { billId: string; occurrence
               return (
                 <li key={row.id} className="flex items-center justify-between gap-2 text-sm">
                   <span className="amount">{expense ? `${formatDisplayDate(expense.date)} · ${formatMoney(expense.amount, workspaceData.currency)}` : "Linked expense"}</span>
-                  <Button type="button" variant="ghost" aria-label={`Unlink payment${expense ? ` of ${formatMoney(expense.amount, workspaceData.currency)}` : ""}`} onClick={() => void workspace.removeBillPayment(row.id).then((result) => { if (!result.ok) setMessage(result.error); })}>
+                  <Button type="button" variant="ghost" aria-label={`Unlink payment${expense ? ` of ${formatMoney(expense.amount, workspaceData.currency)}` : ""}`} onClick={() => workspace.removeBillPayment(row.id).then((result) => { if (!result.ok) setMessage(result.error); })}>
                     <Undo2 aria-hidden="true" /> Unlink
                   </Button>
                 </li>
@@ -1667,7 +1668,7 @@ function LinkBillDialog({ billId, occurrenceDate }: { billId: string; occurrence
           </ul>
           {info.state === "partly" ? (
             <>
-              <Button type="button" variant="outline" onClick={() => void settle()}>Mark as fully paid</Button>
+              <Button type="button" variant="outline" onClick={() => settle()}>Mark as fully paid</Button>
               <p className="text-xs text-muted-foreground">Closes this due date at {formatMoney(info.paid, workspaceData.currency)}, for a bill that was paid short. Or add another expense below.</p>
             </>
           ) : null}
@@ -1681,7 +1682,7 @@ function LinkBillDialog({ billId, occurrenceDate }: { billId: string; occurrence
           ))}
         </Select>
       </Field>
-      {transactionId ? <Button type="button" onClick={() => void linkExisting()}>Link selected expense</Button> : (
+      {transactionId ? <Button type="button" onClick={() => linkExisting()}>Link selected expense</Button> : (
         <>
           <Field label="Amount" htmlFor={`${formId}-amount`}><MoneyInput id={`${formId}-amount`} currency={workspaceData.currency} value={amount} onChange={(event) => setAmount(event.target.value)} /></Field>
           <Field label="Date paid" htmlFor={`${formId}-date`}><Input id={`${formId}-date`} type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field>
@@ -1704,11 +1705,11 @@ function LinkBillDialog({ billId, occurrenceDate }: { billId: string; occurrence
             </Select>
           </Field>
           <Field label="Payee" htmlFor={`${formId}-payee`}><Input id={`${formId}-payee`} value={payee} onChange={(event) => setPayee(event.target.value)} /></Field>
-          <Button type="button" disabled={!parseMoneyInput(amount) || !accountId || !categoryId || !bucketId || !isValidISODate(date)} onClick={() => void createAndLink()}>{paidRows.length > 0 ? "Save expense and add payment" : "Save expense and mark paid"}</Button>
+          <Button type="button" disabled={!parseMoneyInput(amount) || !accountId || !categoryId || !bucketId || !isValidISODate(date)} onClick={() => createAndLink()}>{paidRows.length > 0 ? "Save expense and add payment" : "Save expense and mark paid"}</Button>
         </>
       )}
       {paidRows.length > 0 ? null : <div className="grid gap-1 border-t border-border pt-3">
-        <Button type="button" variant="outline" onClick={() => void skip()}><SkipForward aria-hidden="true" /> Skip this due date</Button>
+        <Button type="button" variant="outline" onClick={() => skip()}><SkipForward aria-hidden="true" /> Skip this due date</Button>
         <p className="text-xs text-muted-foreground">For a due date you do not owe, such as a waived month. It leaves the overdue list without an expense.</p>
       </div>}
       {message ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}

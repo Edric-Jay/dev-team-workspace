@@ -75,7 +75,7 @@ export function CaptureSettingsCard() {
           {status.enabled && !status.access ? (
             <div className="grid gap-2 rounded-xl bg-warning-soft px-3 py-2 text-sm text-warning">
               <p>Android needs to let Kinsenas read notifications. In the list that opens, turn on &ldquo;Kinsenas payment capture&rdquo;, then come back.</p>
-              <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={() => void openCaptureSettings()}>
+              <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={() => openCaptureSettings()}>
                 <Settings2 aria-hidden="true" /> Open Android settings
               </Button>
             </div>
@@ -84,7 +84,7 @@ export function CaptureSettingsCard() {
           {!status.enabled && status.access ? (
             <div className="grid gap-2 text-sm text-muted-foreground">
               <p>Capture is off and nothing is kept. Android still lets Kinsenas see notifications; you can take that away too.</p>
-              <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={() => void openCaptureSettings()}>
+              <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={() => openCaptureSettings()}>
                 <Settings2 aria-hidden="true" /> Turn off notification access
               </Button>
             </div>
@@ -96,7 +96,7 @@ export function CaptureSettingsCard() {
                 {status.ignored.map((pkg) => (
                   <li key={pkg} className="flex items-center justify-between gap-2 text-sm">
                     <span className="truncate">{appNames.get(pkg) ?? pkg}</span>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => void unignoreCaptureApp(pkg)}>Capture again</Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => unignoreCaptureApp(pkg)}>Capture again</Button>
                   </li>
                 ))}
               </ul>
@@ -160,8 +160,8 @@ export function CapturedList() {
                     Add
                   </Button>
                 ) : null}
-                <Button type="button" size="sm" variant="ghost" onClick={() => void removeCaptured(item.id)}>Dismiss</Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => void ignoreCaptureApp(item.pkg)}>Ignore {item.app}</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => removeCaptured(item.id)}>Dismiss</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => ignoreCaptureApp(item.pkg)}>Ignore {item.app}</Button>
               </div>
             </li>
           );
