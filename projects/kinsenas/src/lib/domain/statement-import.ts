@@ -2,6 +2,7 @@ import type { ParsedRow } from "./csv";
 import { diffDays } from "./dates";
 import { roundMoney } from "./money";
 import type { TransactionInput } from "./mutate";
+import { similarPayee } from "./categorize";
 import { matchPayeeRule, ruleChoice } from "./payee-rules";
 import { normalizeText } from "./search";
 import type { StatementRow } from "./statement-formats";
@@ -74,8 +75,10 @@ export type PreviewRow = StatementRow & {
   bucketId: string | null;
   category: string | null;
   bucket: string | null;
-  /** True when the category came from an earlier transaction with the same payee. */
+  /** True when the category came from an earlier transaction with the same (or a similar) payee. */
   suggested: boolean;
+  /** Set when the suggestion came from a similar, not the same, earlier payee (its normalized text). */
+  similarTo?: string;
   /** The payee rule's text when a payee rule chose the category or bucket. */
   rule?: string;
   /** True when the row is a transfer: money out goes to the other account, money in comes from it. */
@@ -130,7 +133,7 @@ function mostUsed(values: (string | null)[]): string | null {
  * transactions. Same rules as `payeeSuggestions` in search.ts (active categories and buckets only, most used,
  * first used wins a tie), but an exact lookup: no prefix scan per row and no top-N cut that could drop the match.
  */
-function payeeIndex(data: Data): Record<"income" | "expense", Map<string, PayeeMatch>> {
+export function payeeIndex(data: Data): Record<"income" | "expense", Map<string, PayeeMatch>> {
   const activeCategory = new Set(data.categories.filter((item) => !item.archived).map((item) => item.id));
   const activeBucket = new Set(data.buckets.filter((item) => !item.archived).map((item) => item.id));
   type Group = { categories: (string | null)[]; buckets: (string | null)[] };
@@ -362,7 +365,10 @@ export function planStatementImport(data: Data, statement: StatementRow[], choic
       continue;
     }
 
-    const match = payees[row.type].get(normalizeText(row.payee));
+    // The same payee as before, else a similar one (shared distinctive words).
+    const exactMatch = payees[row.type].get(normalizeText(row.payee));
+    const similar = exactMatch ? null : similarPayee(payees[row.type], row.payee);
+    const match = exactMatch ?? similar?.value;
     const matchCategory = categoryName(row.type, match?.categoryId ?? null) ? (match?.categoryId ?? null) : null;
     const matchBucket = row.type === "expense" && nameOf(data.buckets, match?.bucketId ?? null) ? (match?.bucketId ?? null) : null;
     const suggestedPair = Boolean(matchCategory && (row.type === "income" || matchBucket));
@@ -385,7 +391,19 @@ export function planStatementImport(data: Data, statement: StatementRow[], choic
       continue;
     }
     if (categoryId === NEW_OTHER_CATEGORY) createOther[row.type] = true;
-    preview.push({ ...row, status: "ready", categoryId, bucketId, category, bucket, suggested, ...(ruled ? { rule: rule!.pattern } : {}), ...noTransfer, pair });
+    preview.push({
+      ...row,
+      status: "ready",
+      categoryId,
+      bucketId,
+      category,
+      bucket,
+      suggested,
+      ...(ruled ? { rule: rule!.pattern } : {}),
+      ...(suggested && similar ? { similarTo: similar.key } : {}),
+      ...noTransfer,
+      pair,
+    });
     rows.push({
       date: row.date,
       type: row.type,

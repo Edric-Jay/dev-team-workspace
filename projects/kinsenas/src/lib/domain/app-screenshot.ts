@@ -15,8 +15,8 @@ const MONTHS: Record<string, string> = {
   jul: "07", aug: "08", sep: "09", sept: "09", oct: "10", nov: "11", dec: "12",
 };
 
-/** A money amount at the end of a line: sign, currency (₱, P, PHP, Php) and 1,234.56, in either order. */
-const AMOUNT_AT_END = /(?:^|\s)([+\-–—]?)\s*(₱|P(?:HP|hp)?\b|PHP)?\s*([+\-–—]?)\s*(\d{1,3}(?:[,.]\d{3})*[.,]\d{2}|\d+[.,]\d{2})\s*(?:PHP)?$/;
+/** A money amount at the end of a line: sign, currency (₱, P, PHP, Php, or a sign OCR reads ₱ as: £ € ₽ ¥ $ #) and 1,234.56. */
+const AMOUNT_AT_END = /(?:^|\s)([+\-–—]?)\s*(₱|PHP|Php|P|[£€₽¥$#])?\s*([+\-–—]?)\s*(\d{1,3}(?:[,.]\d{3})*[.,]\d{2}|\d+[.,]\d{2})\s*(?:PHP)?$/;
 const SKIP = /\b(?:available|current|running|ending|total)?\s*balance\b|\bref(?:erence)?\.?\s*(?:no|number)\b/i;
 
 type When = { date: string; time: string | null };

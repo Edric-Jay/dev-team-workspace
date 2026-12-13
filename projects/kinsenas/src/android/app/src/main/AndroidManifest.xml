@@ -39,6 +39,17 @@
 
         </activity>
 
+        <!-- Notification capture (opt-in): reads payment notifications only after the user grants notification access. -->
+        <service
+            android:name=".NotificationCaptureService"
+            android:exported="true"
+            android:label="@string/capture_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- Home screen widget: left to spend, days to payday and the next bill. -->
         <receiver
             android:name=".KinsenasWidget"

@@ -96,8 +96,8 @@ export function authErrorMessage(error: { message: string; status?: number; code
 const PERIOD_KEY = "kinsenas-period";
 
 export type DialogRequest =
-  | { kind: "expense"; scan?: boolean; file?: File }
-  | { kind: "income" }
+  | { kind: "expense"; scan?: boolean; file?: File; prefill?: TransactionPrefill; captureId?: string }
+  | { kind: "income"; prefill?: TransactionPrefill; captureId?: string }
   | { kind: "transfer" }
   | { kind: "account" }
   | { kind: "schedule"; year?: number; month?: number }
@@ -108,6 +108,9 @@ export type DialogRequest =
   | { kind: "transaction"; id: string }
   | { kind: "goal"; id?: string }
   | { kind: "link-bill"; billId: string; occurrenceDate: string };
+
+/** Starting values for a new expense or income, e.g. from a captured payment notification. */
+export type TransactionPrefill = { amount: number; date: string; payee: string; note?: string };
 
 /** A new bill's starting values, e.g. from a detected subscription. */
 export type BillDraft = {

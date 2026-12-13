@@ -15,7 +15,7 @@ import { periodContaining } from "@/lib/domain/periods";
 import { SIGNED_OUT_WIDGET, widgetSummary } from "@/lib/domain/widget";
 import { onReminderAction, REMINDERS_CHANGED, syncReminders, type ReminderAction } from "@/lib/native/reminders";
 import { onShared, sharedKind, takeSharedFiles } from "@/lib/native/share";
-import { updateWidget } from "@/lib/native/widget";
+import { onWidgetAction, takeWidgetAction, updateWidget } from "@/lib/native/widget";
 
 export function NativeBridge() {
   const workspace = useWorkspace();
@@ -123,6 +123,24 @@ export function NativeBridge() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one listener for the app's lifetime
   }, []);
+
+  // Widget buttons: "+ Expense" and "Scan receipt" open the matching form once the workspace is ready.
+  useEffect(() => {
+    if (!ready) return;
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    const open = async () => {
+      const action = await takeWidgetAction().catch(() => null);
+      if (cancelled || !action) return;
+      openDialog(action === "scan" ? { kind: "expense", scan: true } : { kind: "expense" });
+    };
+    void open();
+    void onWidgetAction(() => void open()).then((off) => (cancelled ? off() : (stop = off)));
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, [ready, openDialog]);
 
   useEffect(() => {
     if (!ready) return;

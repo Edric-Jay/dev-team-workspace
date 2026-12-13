@@ -14,6 +14,10 @@ export type ReceiptRead = {
   total: ReceiptField<number> | null;
   date: ReceiptField<string> | null;
   store: ReceiptField<string> | null;
+  /** A bank or e-wallet transfer receipt (MariBank, GCash, BDO and the like): the store is who it was sent to. */
+  transfer?: boolean;
+  /** The receipt's reference number, if it shows one. */
+  reference?: string;
 };
 
 const MONTHS: Record<string, number> = {
@@ -194,7 +198,63 @@ export function matchKnownPayee(store: string, payees: string[]): string | null 
   return close[0] ?? null;
 }
 
+/** Headings and labels that mark an app's transfer receipt rather than a store receipt. */
+const TRANSFER_MARK =
+  /\b(?:TRANSFER\s*(?:RESULT|AMOUNT|METHOD)|TRANSACTION\s*RECEIPT|SENT\s*VIA|SEND\s*MONEY|TOTAL\s*AMOUNT\s*SENT|SENT!|INSTAPAY|PESONET)\b/i;
+
+export function looksLikeTransfer(lines: ReceiptLine[]): boolean {
+  return lines.filter((line) => TRANSFER_MARK.test(line.text)).length >= 1 && lines.some((line) => /\bTO\b|SENT\s*VIA/i.test(line.text));
+}
+
+/** The wallet or bank named on a line like "G-Xchange, Inc. / GCash" or "BPI/ BPI Family Bank". */
+function walletName(text: string): string | null {
+  if (/gcash/i.test(text)) return "GCash";
+  if (/\bmaya\b/i.test(text)) return "Maya";
+  const after = text.split("/").pop()?.trim() ?? "";
+  return /[A-Za-z]{3,}/.test(after) ? after : null;
+}
+
+/** Drops the icon OCR reads in front of a name: "(ic) ", "& ", "@ ", "© ", "6 ". */
+function stripIcon(text: string): string {
+  return text.replace(/^(?:(?:\([^)]{0,4}\)|[^A-Za-z\s]{1,3}|\d)\s+)+/, "").trim();
+}
+
+/**
+ * Who a transfer was sent to: the name after "To", or, when the app hides it, the wallet or bank under it, or
+ * (GCash) the name above the phone number. Never sure: names are hard to read beside their icons.
+ */
+export function findTransferPayee(lines: ReceiptLine[]): ReceiptField<string> | null {
+  const toIndex = lines.findIndex((line) => /^\W{0,2}to\b(?!tal)/i.test(line.text));
+  if (toIndex >= 0) {
+    const name = stripIcon(lines[toIndex].text.replace(/^\W{0,2}to\b\s*/i, ""));
+    if (name.replace(/[^A-Za-z]/g, "").length >= 2 && lines[toIndex].confidence >= 50) return { value: name, sure: false, why: "Check who this was sent to." };
+    const next = lines[toIndex + 1];
+    const wallet = next ? walletName(next.text) : null;
+    if (wallet) return { value: wallet, sure: false, why: "The name was hidden, so the receiving bank or wallet is filled in." };
+  }
+  // GCash: the name sits above the phone number.
+  const phone = lines.findIndex((line) => /^\+?\s?6\s?3\b|^0?9\d{2}[\s-]?\d{3}/.test(line.text.replace(/[^\d+\s-]/g, "").trim()) && /\d{3}/.test(line.text));
+  const above = phone > 0 ? lines[phone - 1] : null;
+  if (above && above.confidence >= 60 && /^[A-Za-z][A-Za-z .•*-]{1,40}$/.test(above.text)) return { value: above.text, sure: false, why: "Check who this was sent to." };
+  return null;
+}
+
+export function findReference(lines: ReceiptLine[]): string | null {
+  for (let index = 0; index < lines.length; index++) {
+    const match = /\bref(?:erence)?\.?\s*(?:no\.?|number|#)?\s*:?\s*(.*)$/i.exec(lines[index].text);
+    if (!match) continue;
+    const pick = (text: string) => /^([A-Z0-9][A-Z0-9-]*(?:\s\d+)*)/i.exec(text.trim())?.[1] ?? "";
+    const value = pick(match[1]) || pick(lines[index + 1]?.text ?? "");
+    if (/\d{4}/.test(value.replace(/\D/g, ""))) return value.trim();
+  }
+  return null;
+}
+
 export function readReceipt(lines: ReceiptLine[], today: string): ReceiptRead {
   const kept = lines.map((line) => ({ ...line, text: line.text.trim() })).filter((line) => line.text !== "");
-  return { total: findReceiptTotal(kept), date: findReceiptDate(kept, today), store: findReceiptStore(kept) };
+  const total = findReceiptTotal(kept);
+  const date = findReceiptDate(kept, today);
+  const reference = findReference(kept) ?? undefined;
+  if (looksLikeTransfer(kept)) return { total, date, store: findTransferPayee(kept), transfer: true, ...(reference ? { reference } : {}) };
+  return { total, date, store: findReceiptStore(kept), ...(reference ? { reference } : {}) };
 }

@@ -38,6 +38,7 @@ import { InstallAppButton } from "@/components/pwa";
 import { PayeeRulesCard } from "@/components/payee-rules-card";
 import { RemindersCard } from "@/components/reminders-card";
 import { PaydayReviewBanner } from "@/components/payday-review";
+import { CapturedList, CaptureSettingsCard } from "@/components/capture";
 import { DuplicatesCard, DuplicatesHint, GoalPlanLine, SubscriptionsCard } from "@/components/insights";
 import {
   Badge,
@@ -522,6 +523,7 @@ export function TransactionsScreen() {
           <>
             <div className="grid gap-3">
               <DuplicatesHint data={data} />
+              <CapturedList />
               <div className="flex min-w-0 gap-2">
                 <div className="relative min-w-0 flex-1">
                   <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -1157,6 +1159,7 @@ export function SettingsScreen() {
             <CategoryList data={data} kind="expense" />
             <PayeeRulesCard data={data} />
             <RemindersCard data={data} />
+            <CaptureSettingsCard />
             <DuplicatesCard data={data} />
             <Card aria-labelledby="data-title">
               <SectionTitle id="data-title">Data</SectionTitle>

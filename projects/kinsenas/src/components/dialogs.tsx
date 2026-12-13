@@ -27,7 +27,8 @@ import { Badge, Button, buttonVariants, Checkbox, Dialog, Field, Input, Label, M
 import { matchKnownPayee, readReceipt } from "@/lib/domain/receipt";
 import { matchPayeeRule, ruleChoice } from "@/lib/domain/payee-rules";
 import { paydaysUntil } from "@/lib/domain/goals";
-import { useWorkspace, type BillDraft } from "@/components/workspace";
+import { rulePatternFor, similarPayee } from "@/lib/domain/categorize";
+import { useWorkspace, type BillDraft, type TransactionPrefill } from "@/components/workspace";
 import { normalizeText, payeeSuggestions } from "@/lib/domain/search";
 import { ACCEPTED_FORMATS, detectStatementFormat, type StatementParse } from "@/lib/domain/statement-formats";
 import { looksLikeMariApp, MARI_APP_LABEL, parseMariAppWords } from "@/lib/domain/statement-screenshot";
@@ -47,7 +48,7 @@ export function DialogHost() {
   const { dialog } = useWorkspace();
   if (!dialog) return null;
   if (dialog.kind === "expense" || dialog.kind === "income" || dialog.kind === "transfer" || dialog.kind === "transaction") {
-    const key = dialog.kind === "transaction" ? dialog.id : dialog.kind === "expense" && dialog.file ? `receipt-${fileKey([dialog.file])}` : dialog.kind;
+    const key = dialog.kind === "transaction" ? dialog.id : dialog.kind === "expense" && dialog.file ? `receipt-${fileKey([dialog.file])}` : dialog.kind === "expense" && dialog.scan ? "expense-scan" : (dialog.kind === "expense" || dialog.kind === "income") && dialog.captureId ? `capture-${dialog.captureId}` : dialog.kind;
     return <TransactionDialog key={key} dialog={dialog} />;
   }
   if (dialog.kind === "schedule") return <ScheduleDialog />;
@@ -99,8 +100,9 @@ function SharedDialog({ files }: { files: File[] }) {
 }
 
 type TransactionDialogRequest =
-  | { kind: "expense"; scan?: boolean; file?: File }
-  | { kind: "income" | "transfer" }
+  | { kind: "expense"; scan?: boolean; file?: File; prefill?: TransactionPrefill; captureId?: string }
+  | { kind: "income"; prefill?: TransactionPrefill; captureId?: string }
+  | { kind: "transfer" }
   | { kind: "transaction"; id: string };
 
 type ReceiptFlags = Partial<Record<"amount" | "date" | "payee", string>>;
@@ -118,14 +120,16 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
   const existingSplits = existing ? data?.splits.filter((split) => split.transactionId === existing.id) ?? [] : [];
   const formId = useId();
   const [type, setType] = useState<TxType>(existing?.type ?? (dialog.kind === "transaction" ? "expense" : dialog.kind));
-  const [amount, setAmount] = useState(existing ? String(existing.amount) : "");
-  const [date, setDate] = useState(existing?.date ?? todayISO());
+  const prefill = dialog.kind === "expense" || dialog.kind === "income" ? dialog.prefill : undefined;
+  const captureId = dialog.kind === "expense" || dialog.kind === "income" ? dialog.captureId : undefined;
+  const [amount, setAmount] = useState(existing ? String(existing.amount) : prefill ? String(prefill.amount) : "");
+  const [date, setDate] = useState(existing?.date ?? prefill?.date ?? todayISO());
   const [accountId, setAccountId] = useState(existing?.accountId ?? "");
   const [destinationAccountId, setDestinationAccountId] = useState(existing?.destinationAccountId ?? "");
   const [categoryId, setCategoryId] = useState(existing?.categoryId ?? "");
   const [bucketId, setBucketId] = useState(existing?.bucketId ?? "");
   const [payee, setPayee] = useState(existing?.payee ?? "");
-  const [note, setNote] = useState(existing?.note ?? "");
+  const [note, setNote] = useState(existing?.note ?? prefill?.note ?? "");
   const [savingsContribution, setSavingsContribution] = useState(Boolean(existing?.savingsGoalId));
   const [savingsGoalId, setSavingsGoalId] = useState(existing?.savingsGoalId ?? "");
   const [split, setSplit] = useState(existingSplits.length > 0);
@@ -141,12 +145,22 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [ruleUsed, setRuleUsed] = useState<string | null>(null);
+  const [similarUsed, setSimilarUsed] = useState<string | null>(null);
   const sharedReceipt = dialog.kind === "expense" ? dialog.file : undefined;
   const [scanOpen, setScanOpen] = useState(dialog.kind === "expense" && (dialog.scan === true || Boolean(sharedReceipt)));
   const [receipt, setReceipt] = useState<ReceiptState | null>(null);
   const receiptReadId = useRef(0);
   const photo = receipt?.photo;
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
+  const prefillApplied = useRef(false);
+  const hasPrefillData = Boolean(data);
+  useEffect(() => {
+    if (!prefill?.payee || !hasPrefillData || prefillApplied.current) return;
+    prefillApplied.current = true;
+    // Rules and earlier payees fill the category for a drafted payee, as if it had been typed.
+    void Promise.resolve().then(() => changePayee(prefill.payee));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once for the draft
+  }, [hasPrefillData]);
   const receiptStarted = useRef(false);
   const hasData = Boolean(data);
   useEffect(() => {
@@ -171,7 +185,12 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
     const rule = matchPayeeRule(data!.payeeRules, categoryKind, value);
     const fromRule = ruleChoice(data!, rule);
     setRuleUsed(rule && (fromRule.categoryId || fromRule.bucketId) ? rule.pattern : null);
-    const match = payeeSuggestions(data!, type, value, 50).find((item) => normalizeText(item.payee) === normalizeText(value));
+    const earlier = payeeSuggestions(data!, type, value, 50);
+    const exact = earlier.find((item) => normalizeText(item.payee) === normalizeText(value));
+    // No earlier entry with this exact payee: one with the same distinctive words ("Grab Food Ortigas" ~ "GRAB*FOOD").
+    const similar = exact || value.trim().length < 4 ? null : similarPayee(new Map(payeeSuggestions(data!, type, "", 500).map((item) => [item.payee, item])), value);
+    const match = exact ?? similar?.value;
+    setSimilarUsed(!rule && similar && match?.categoryId ? similar.key : null);
     const matchCategory =
       match?.categoryId && data!.categories.some((item) => item.id === match.categoryId && item.kind === categoryKind) ? match.categoryId : null;
     const nextCategory = fromRule.categoryId ?? matchCategory;
@@ -222,7 +241,9 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
         const known = matchKnownPayee(read.store.value, payeeSuggestions(data!, "expense", "", 500).map((item) => item.payee));
         changePayee(known ?? read.store.value);
         if (!known) flags.payee = read.store.why;
-      } else flags.payee = "No store name was found.";
+      } else flags.payee = read.transfer ? "Enter who you sent it to." : "No store name was found.";
+      // A transfer's reference number helps match it to a bank statement later.
+      if (read.reference) setNote((current) => current || `Ref ${read.reference}`);
       setReceipt({ step: "read", photo: photoUrl, flags });
     } catch {
       if (id !== receiptReadId.current) return;
@@ -273,6 +294,8 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
       paydaySalary: type === "income" && paydaySalary && salaryAvailable,
     };
     const result = await workspace.saveTransaction(input, existing?.id);
+    // A captured notification that became a transaction is removed from the list.
+    if (result.ok && captureId) void import("@/lib/native/capture").then(({ removeCaptured }) => removeCaptured(captureId)).catch(() => undefined);
     if (result.ok) workspace.closeDialog();
     else setMessage(result.error);
   }
@@ -441,6 +464,7 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
         />
         {flag("payee")}
         {ruleUsed && !(touched.category && touched.bucket) ? <p className="text-xs text-primary">Filled in by the payee rule “{ruleUsed}”. Anything you pick yourself stays.</p> : null}
+        {!ruleUsed && similarUsed && !(touched.category && touched.bucket) ? <p className="text-xs text-primary">Filled in like your earlier payee “{similarUsed}”. Change it if this one is different.</p> : null}
         {suggestions.length > 0 ? (
           <datalist id={`${formId}-payees`}>
             {suggestions.map((item) => <option key={item.payee} value={item.payee} />)}
@@ -703,6 +727,7 @@ function ImportDialog({ files: sharedFiles }: { files?: File[] }) {
   const workspace = useWorkspace();
   const data = workspace.data;
   const [shared] = useState(sharedFiles && sharedFiles.length > 0 ? sharedFiles : null);
+  const [ruleNotice, setRuleNotice] = useState<string | null>(null);
   const sharedRead = useRef(false);
   const hasData = Boolean(data);
   useEffect(() => {
@@ -960,6 +985,7 @@ function ImportDialog({ files: sharedFiles }: { files?: File[] }) {
     if (row.linked) return "Ready · linked transfer";
     if (row.status === "duplicate" && row.pair?.kind === "saved-transfer") return `Already saved as a transfer with ${row.pair.account}`;
     if (row.status === "ready" && row.rule) return `Ready · rule “${row.rule}”`;
+    if (row.status === "ready" && row.suggested && row.similarTo) return `Ready · like “${row.similarTo}”`;
     if (row.status === "ready" && row.suggested) return "Ready · earlier payee";
     return STATUS_LABEL[row.status];
   };
@@ -970,7 +996,7 @@ function ImportDialog({ files: sharedFiles }: { files?: File[] }) {
       open
       onOpenChange={(open) => { if (!open) workspace.closeDialog(); }}
       title="Import transactions"
-      description="Kinsenas CSV, a MariBank, BDO or GCash PDF, or MariBank app screenshots. Read on this device; nothing is saved until you confirm."
+      description="Kinsenas CSV, a MariBank, BDO or GCash PDF, or screenshots of a bank or e-wallet app. Read on this device; nothing is saved until you confirm."
     >
       <div className="grid gap-3 rounded-2xl border border-dashed border-border-strong bg-surface-muted/50 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1178,10 +1204,34 @@ function ImportDialog({ files: sharedFiles }: { files?: File[] }) {
                       )}
                     </div>
                   )}
+                  {!duplicate && !row.transfer && !row.linked && !row.rule && row.status === "ready" && row.categoryId && row.categoryId !== NEW_OTHER_CATEGORY && rulePatternFor(row.payee) ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 px-2 text-xs text-primary"
+                        disabled={workspaceData.payeeRulesUnavailable}
+                        onClick={() =>
+                          void workspace
+                            .savePayeeRule({
+                              pattern: rulePatternFor(row.payee),
+                              kind: row.type === "income" ? "income" : "expense",
+                              categoryId: row.categoryId,
+                              bucketId: row.type === "expense" ? row.bucketId : null,
+                            })
+                            .then((result) => setRuleNotice(result.ok ? `Rule saved: payees containing “${rulePatternFor(row.payee)}” use ${row.category}${row.type === "expense" && row.bucket ? ` · ${row.bucket}` : ""}.` : result.error))
+                        }
+                      >
+                        Always use this for “{rulePatternFor(row.payee)}”
+                      </Button>
+                    </div>
+                  ) : null}
                 </li>
               );
             })}
           </ul>
+          {ruleNotice ? <p role="status" className="rounded-xl bg-primary-soft px-3 py-2 text-sm text-primary">{ruleNotice}</p> : null}
           {message ? <p role="alert" className="rounded-xl bg-negative-soft px-3 py-2 text-sm text-negative">{message}</p> : null}
           <div className="sticky bottom-0 -mx-5 -mb-5 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-surface-raised/95 px-5 py-3 backdrop-blur md:-mx-6 md:-mb-6 md:px-6">
             <p className="text-xs text-muted-foreground">{needs > 0 ? `Pick ${needs} more to continue` : plan.links.length > 0 ? `${plan.rows.length} added · ${plan.links.length} linked` : `${plan.rows.length} will be added`}</p>

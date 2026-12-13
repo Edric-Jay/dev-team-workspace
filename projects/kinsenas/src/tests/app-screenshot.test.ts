@@ -35,7 +35,7 @@ describe("bank and e-wallet app screenshots", () => {
   it("reads rows with the date under the payee and signed amounts", () => {
     const words = [
       ...line("Transactions", 40),
-      ...line("Sample Load Shop", 120, { right: "-₱100.00" }),
+      ...line("Sample Load Shop", 120, { right: "-P100.00" }),
       ...line("Dec 12, 2026 3:45 PM", 150),
       ...line("Received from Sample Friend", 210, { right: "+₱1,250.00" }),
       ...line("Dec 11, 2026 9:02 AM", 240),
@@ -66,7 +66,8 @@ describe("bank and e-wallet app screenshots", () => {
 
   it("counts a row shown in two overlapping screenshots once", () => {
     const shot = (page: number) => [
-      ...line("Sample Water Co", 100, { page, right: "-₱450.00" }),
+      // OCR often reads the peso sign as "£".
+      ...line("Sample Water Co", 100, { page, right: "-£450.00" }),
       ...line("Dec 08, 2026 11:00 AM", 130, { page }),
     ];
     const parse = parseAppListWords([...shot(0), ...shot(1)]);
