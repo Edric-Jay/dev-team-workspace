@@ -168,6 +168,8 @@ function titleCase(text: string): string {
 
 export function findReceiptStore(lines: ReceiptLine[]): ReceiptField<string> | null {
   for (const line of lines.slice(0, 6)) {
+    // A name OCR could barely read is worse than none.
+    if (line.confidence < 50) continue;
     const text = line.text.replace(/[|_~=*•·]+/g, " ").replace(/\s+/g, " ").trim();
     const letters = text.replace(/[^A-Za-z]/g, "").length;
     if (letters < 3 || letters < text.replace(/\s/g, "").length * 0.6) continue;

@@ -4,6 +4,7 @@ import { parseNotification } from "../lib/domain/notification-parse";
 import { planStatementImport } from "../lib/domain/statement-import";
 import { matchPayeeRule } from "../lib/domain/payee-rules";
 import { buildFilledSample } from "../lib/domain/sample";
+import { readReceipt } from "../lib/domain/receipt";
 
 // Made-up payees, apps and amounts only.
 describe("category suggestions from history", () => {
@@ -72,5 +73,40 @@ describe("payment notifications", () => {
   it("flags an unclear direction and ignores text with no amount", () => {
     expect(parseNotification({ title: "Sample Bank", text: "Transaction of P75.00 on your account.", postedAt: at })).toMatchObject({ type: "expense", unsure: true });
     expect(parseNotification({ title: "Sample Bank", text: "Your statement is ready.", postedAt: at })).toBeNull();
+  });
+});
+
+// Made-up transfer receipts in the shapes OCR returns for bank and e-wallet apps.
+
+describe("transfer receipts", () => {
+  const lines = (...texts: string[]) => texts.map((text) => ({ text, confidence: 92 }));
+  const today = "2026-12-13";
+
+  it("reads a bank transfer receipt: the 'To' name, the total and the reference", () => {
+    const read = readReceipt(
+      lines(
+        "© SampleBank", "Transaction Receipt", "PHP 250.00", "From @ SAMPLE SENDER", "@ SampleBank: ****1111",
+        "To (ic) Sample Receiver", "Sample Wallet / GCash", "Transfer Amount PHP 250.00", "Transfer Fee PHP-15.00 FREE",
+        "Total Amount PHP 250.00", "Reference Number 123456", "Transaction Date & Time 05 Dec 2026, 19:06",
+      ),
+      today,
+    );
+    expect(read).toMatchObject({ transfer: true, total: { value: 250 }, date: { value: "2026-12-05" }, store: { value: "Sample Receiver" }, reference: "123456" });
+  });
+
+  it("fills the receiving wallet when the name is hidden, and the total with the fee", () => {
+    const read = readReceipt(
+      lines("Sent!", "PHP 1,000.00", "Service Fee PHP 10.00", "Total Amount PHP 1,010.00", "Send Money PESONet", "via", "To", "Sample Exchange, Inc. / GCash", "From SAMPLE-SAVINGS", "Created on", "December 1, 2026 05:16 AM", "Reference no.", "AB-20261201-1234"),
+      today,
+    );
+    expect(read).toMatchObject({ transfer: true, total: { value: 1010 }, date: { value: "2026-12-01" }, store: { value: "GCash" }, reference: "AB-20261201-1234" });
+  });
+
+  it("leaves the payee empty on an e-wallet receipt whose name can't be read, instead of guessing", () => {
+    const read = readReceipt(
+      [{ text: "(HR Woz", confidence: 19 }, { text: "+639 000", confidence: 26 }, ...lines("Sent via GCash", "Amount £75.00", "Total Amount Sent £75.00", "Ref No. 0001 234 567890 Nov 28, 2026 10:08 AM")],
+      today,
+    );
+    expect(read).toMatchObject({ transfer: true, total: { value: 75 }, date: { value: "2026-11-28" }, store: null, reference: "0001 234 567890" });
   });
 });

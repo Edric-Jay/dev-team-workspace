@@ -88,11 +88,11 @@ function SharedDialog({ files }: { files: File[] }) {
       </div>
       <div className="grid gap-2">
         <Button type="button" disabled={!one} onClick={() => workspace.openDialog({ kind: "expense", scan: true, file: files[0] })}>
-          <ScanLine aria-hidden="true" /> A receipt: add it as an expense
+          <ScanLine aria-hidden="true" /> A receipt or transfer receipt: add it as an expense
         </Button>
         {one ? null : <p className="-mt-1 text-xs text-muted-foreground">Share one receipt photo at a time.</p>}
         <Button type="button" variant="outline" onClick={() => workspace.openDialog({ kind: "import", files })}>
-          <ImageUp aria-hidden="true" /> Bank app screenshots: import transactions
+          <ImageUp aria-hidden="true" /> Transaction history screenshots: import them
         </Button>
       </div>
     </Dialog>
