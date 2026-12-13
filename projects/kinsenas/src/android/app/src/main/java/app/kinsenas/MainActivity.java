@@ -10,7 +10,8 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(ShareInboxPlugin.class);
         registerPlugin(HomeWidgetPlugin.class);
-        registerPlugin(NotificationCapturePlugin.class);
+        // Only the capture edition declares the notification listener (see build.gradle).
+        if (BuildConfig.CAPTURE) registerPlugin(NotificationCapturePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

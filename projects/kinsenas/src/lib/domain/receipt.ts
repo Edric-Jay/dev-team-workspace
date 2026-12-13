@@ -252,6 +252,14 @@ export function findReference(lines: ReceiptLine[]): string | null {
   return null;
 }
 
+/** The user's active account a transfer receipt's receiver names, e.g. an account called "GCash" or "My GCash". */
+export function ownAccountFor<A extends { id: string; name: string; archived?: boolean }>(data: { accounts: A[] }, receiver: string) {
+  const key = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const read = key(receiver);
+  if (read.length < 3) return null;
+  return data.accounts.find((account) => !account.archived && (key(account.name) === read || (read.length >= 4 && key(account.name).includes(read)))) ?? null;
+}
+
 export function readReceipt(lines: ReceiptLine[], today: string): ReceiptRead {
   const kept = lines.map((line) => ({ ...line, text: line.text.trim() })).filter((line) => line.text !== "");
   const total = findReceiptTotal(kept);

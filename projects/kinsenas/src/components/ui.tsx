@@ -5,7 +5,8 @@ import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Check, X, type LucideIcon } from "lucide-react";
-import { useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type RefObject, type TextareaHTMLAttributes } from "react";
+import { useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type RefObject, type TextareaHTMLAttributes } from "react";
+import { evaluateAmount, hasOperator } from "@/lib/domain/calc";
 import { currencySymbol } from "@/lib/domain/money";
 import { cn } from "@/lib/utils";
 
@@ -50,31 +51,161 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
   return <input className={cn(controlClass, className)} {...props} />;
 }
 
+/** Sets a controlled input's value the way typing would, so React's onChange runs. */
+function typeInto(input: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+const OPERATOR_KEYS = [
+  { key: "+", label: "Plus" },
+  { key: "−", insert: "-", label: "Minus" },
+  { key: "×", insert: "*", label: "Times" },
+  { key: "÷", insert: "/", label: "Divided by" },
+] as const;
+
+/**
+ * A money amount. Simple math works too ("120+45.50"): while the field has focus a row of + − × ÷ = keys sits
+ * under it (phone number pads have no such keys), the result shows as you type, and = or leaving the field
+ * puts the result in.
+ */
 export function MoneyInput({
   id,
   currency,
   className,
+  size = "md",
   "aria-describedby": describedBy,
+  onFocus,
+  onBlur,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { id: string; currency: string }) {
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "size"> & { id: string; currency: string; size?: "md" | "lg" }) {
   const currencyId = `${id}-currency`;
+  const resultId = `${id}-result`;
+  const ref = useRef<HTMLInputElement>(null);
+  const [focused, setFocused] = useState(false);
+  const text = typeof props.value === "string" ? props.value : "";
+  const math = hasOperator(text);
+  const result = math ? evaluateAmount(text) : null;
+  const resolve = () => {
+    if (ref.current && result !== null && result > 0) typeInto(ref.current, result.toFixed(2).replace(/\.00$/, ""));
+  };
+  const press = (insert: string) => {
+    const input = ref.current;
+    if (!input) return;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    typeInto(input, input.value.slice(0, start) + insert + input.value.slice(end));
+    const caret = start + insert.length;
+    requestAnimationFrame(() => input.setSelectionRange(caret, caret));
+  };
   return (
-    <div
-      className={cn(
-        "flex h-11 w-full min-w-0 items-center rounded-xl border border-border bg-surface transition-[border-color,box-shadow] duration-150 hover:border-border-strong focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/15",
-        className,
-      )}
-    >
-      <span aria-hidden="true" className="pl-3 pr-1.5 text-sm text-muted-foreground">{currencySymbol(currency)}</span>
-      <input
-        id={id}
-        inputMode="decimal"
-        aria-describedby={[currencyId, describedBy].filter(Boolean).join(" ")}
-        className="amount h-full w-full min-w-0 rounded-r-xl bg-transparent pr-3 text-base focus-visible:outline-none sm:text-sm"
-        {...props}
-      />
-      <span id={currencyId} className="sr-only">Amount in {currency}</span>
+    <div className="grid min-w-0 gap-1.5">
+      <div
+        className={cn(
+          "flex w-full min-w-0 items-center rounded-xl border border-border bg-surface transition-[border-color,box-shadow] duration-150 hover:border-border-strong focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/15",
+          size === "lg" ? "h-14" : "h-11",
+          className,
+        )}
+      >
+        <span aria-hidden="true" className={cn("pl-3 pr-1.5 text-muted-foreground", size === "lg" ? "text-xl" : "text-sm")}>{currencySymbol(currency)}</span>
+        <input
+          ref={ref}
+          id={id}
+          inputMode="decimal"
+          autoComplete="off"
+          aria-describedby={[currencyId, math ? resultId : null, describedBy].filter(Boolean).join(" ")}
+          className={cn(
+            "amount h-full w-full min-w-0 rounded-r-xl bg-transparent pr-3 focus-visible:outline-none",
+            size === "lg" ? "text-2xl font-semibold" : "text-base sm:text-sm",
+          )}
+          onFocus={(event) => { setFocused(true); onFocus?.(event); }}
+          onBlur={(event) => { setFocused(false); resolve(); onBlur?.(event); }}
+          onKeyDown={(event) => {
+            if (event.key === "=" || (event.key === "Enter" && math)) {
+              event.preventDefault();
+              resolve();
+            }
+          }}
+          {...props}
+        />
+        <span id={currencyId} className="sr-only">Amount in {currency}</span>
+      </div>
+      {math ? (
+        <p id={resultId} aria-live="polite" className={cn("amount text-xs", result === null ? "text-warning" : "text-muted-foreground")}>
+          {result === null ? "Finish the sum to see the amount." : `= ${currencySymbol(currency)}${result.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+        </p>
+      ) : null}
+      {focused ? (
+        <div className="flex gap-1.5" role="group" aria-label="Math keys">
+          {OPERATOR_KEYS.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              aria-label={item.label}
+              // Keeps the field focused (and the phone keyboard open) while a key is tapped.
+              onPointerDown={(event) => event.preventDefault()}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => press("insert" in item ? item.insert : item.key)}
+              className="h-9 flex-1 rounded-lg border border-border bg-surface-muted text-base font-semibold hover:bg-surface-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {item.key}
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-label="Equals"
+            disabled={result === null}
+            onPointerDown={(event) => event.preventDefault()}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={resolve}
+            className="h-9 flex-1 rounded-lg bg-primary text-base font-semibold text-primary-foreground disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            =
+          </button>
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+/** A row of choices as tappable chips, quicker on a phone than a select list. One can be chosen; tapping it again keeps it. */
+export function ChipGroup({
+  label,
+  value,
+  options,
+  onChange,
+  className,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string; disabled?: boolean }[];
+  onChange: (value: string) => void;
+  className?: string;
+}) {
+  return (
+    <fieldset className={cn("grid min-w-0 gap-1.5", className)}>
+      <legend className="mb-1.5 text-sm font-medium">{label}</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((option) => {
+          const chosen = option.value === value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={chosen}
+              disabled={option.disabled}
+              onClick={() => onChange(option.value)}
+              className={cn(
+                "min-h-9 rounded-full border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40",
+                chosen ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface hover:border-border-strong hover:bg-surface-muted",
+              )}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }
 

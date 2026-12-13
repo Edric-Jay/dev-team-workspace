@@ -104,6 +104,7 @@ export type DialogRequest =
   | { kind: "limit" }
   | { kind: "import"; files?: File[] }
   | { kind: "shared"; files: File[] }
+  | { kind: "recategorize"; id: string }
   | { kind: "bill"; id?: string; draft?: BillDraft }
   | { kind: "transaction"; id: string }
   | { kind: "goal"; id?: string }

@@ -22,6 +22,24 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    buildFeatures {
+        buildConfig = true
+    }
+    // Two editions. "standard" has no notification listener, so Play Protect lets it install from a file.
+    // "capture" adds payment-notification capture; Play Protect's fraud protection blocks that from a file,
+    // so it is installed over USB (adb install). Same app id, so either one replaces the other with data kept.
+    flavorDimensions = ["edition"]
+    productFlavors {
+        standard {
+            dimension "edition"
+            buildConfigField "boolean", "CAPTURE", "false"
+        }
+        capture {
+            dimension "edition"
+            versionNameSuffix "-capture"
+            buildConfigField "boolean", "CAPTURE", "true"
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true

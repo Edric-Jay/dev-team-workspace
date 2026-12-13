@@ -50,7 +50,7 @@ export function CategoryBars({
   showChange?: boolean;
 }) {
   const largest = Math.max(0, ...rows.map((row) => row.total));
-  const color = kind === "income" ? "var(--positive)" : "var(--primary)";
+  const color = kind === "income" ? "var(--positive)" : "var(--accent)";
   return (
     <ol className="grid gap-3">
       {rows.map((row) => (

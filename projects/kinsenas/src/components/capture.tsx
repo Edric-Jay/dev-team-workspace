@@ -1,6 +1,7 @@
 "use client";
 
 import { BellDot, Settings2 } from "lucide-react";
+import { Capacitor } from "@capacitor/core";
 import { useCallback, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { Badge, Button, Card, SectionTitle, Switch } from "@/components/ui";
 import { useWorkspace } from "@/components/workspace";
@@ -48,6 +49,7 @@ const useSupported = () => useSyncExternalStore(() => () => undefined, captureSu
 export function CaptureSettingsCard() {
   const formId = useId();
   const supported = useSupported();
+  const native = useSyncExternalStore(() => () => undefined, () => Capacitor.isNativePlatform(), () => false);
   const status = useCaptureData<CaptureStatus | null>(captureStatus, null);
   const items = useCaptureData<CapturedNotification[]>(listCaptured, []);
   const appNames = new Map(items.map((item) => [item.pkg, item.app]));
@@ -58,7 +60,11 @@ export function CaptureSettingsCard() {
         Kinsenas can read payment notifications from GCash, your bank and other apps (&ldquo;You paid ₱120.00 to…&rdquo;) and list each one on Transactions for you to add with one tap. Only notifications with a peso amount are kept, never codes or OTPs, and they stay on this phone. Nothing is added until you confirm it.
       </p>
       {!supported ? (
-        <p className="mt-3 rounded-xl bg-surface-muted px-3 py-2 text-sm text-muted-foreground">This works in the Kinsenas Android app.</p>
+        <p className="mt-3 rounded-xl bg-surface-muted px-3 py-2 text-sm text-muted-foreground">
+          {native
+            ? "This edition of the app leaves it out, because Android blocks apps that read notifications from installing from a file. It is in the capture edition (kinsenas-capture-debug.apk), installed from a computer over USB."
+            : "This works in the Kinsenas Android app (capture edition)."}
+        </p>
       ) : status ? (
         <div className="mt-3 grid gap-3">
           <Switch

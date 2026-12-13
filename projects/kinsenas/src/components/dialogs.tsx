@@ -18,13 +18,14 @@ import {
   type Category,
   type CategoryKind,
   type TxType,
+  type WorkspaceData,
 } from "@/lib/domain/types";
 import { describeSchedule, finalOccurrence, nextOccurrences, occurrenceInfo, scheduleError } from "@/lib/domain/bills";
 import { formatMoney, parseMoneyInput, roundMoney } from "@/lib/domain/money";
 import { canSaveTransaction, leftToAssign } from "@/lib/domain/validation";
-import type { TransactionInput } from "@/lib/domain/mutate";
-import { Badge, Button, buttonVariants, Checkbox, Dialog, Field, Input, Label, MoneyInput, Select, Switch, TextArea } from "@/components/ui";
-import { matchKnownPayee, readReceipt } from "@/lib/domain/receipt";
+import { inputFromTransaction, type TransactionInput } from "@/lib/domain/mutate";
+import { Badge, Button, buttonVariants, Checkbox, ChipGroup, Dialog, Field, Input, Label, MoneyInput, Select, Switch, TextArea } from "@/components/ui";
+import { matchKnownPayee, ownAccountFor, readReceipt } from "@/lib/domain/receipt";
 import { matchPayeeRule, ruleChoice } from "@/lib/domain/payee-rules";
 import { paydaysUntil } from "@/lib/domain/goals";
 import { rulePatternFor, similarPayee } from "@/lib/domain/categorize";
@@ -56,10 +57,57 @@ export function DialogHost() {
   if (dialog.kind === "limit") return <LimitDialog />;
   if (dialog.kind === "import") return <ImportDialog key={dialog.files ? fileKey(dialog.files) : "import"} files={dialog.files} />;
   if (dialog.kind === "shared") return <SharedDialog key={fileKey(dialog.files)} files={dialog.files} />;
+  if (dialog.kind === "recategorize") return <RecategorizeDialog key={dialog.id} id={dialog.id} />;
   if (dialog.kind === "bill") return <BillDialog key={dialog.id ?? dialog.draft?.name ?? "new"} billId={dialog.id} draft={dialog.draft} />;
   if (dialog.kind === "goal") return <GoalDialog goalId={dialog.id} />;
   if (dialog.kind === "link-bill") return <LinkBillDialog billId={dialog.billId} occurrenceDate={dialog.occurrenceDate} />;
   return null;
+}
+
+/** Changes one transaction's category and bucket in two taps (from a swipe on the list). */
+function RecategorizeDialog({ id }: { id: string }) {
+  const workspace = useWorkspace();
+  const data = workspace.data;
+  const transaction = data?.transactions.find((item) => item.id === id);
+  const [categoryId, setCategoryId] = useState(transaction?.categoryId ?? "");
+  const [bucketId, setBucketId] = useState(transaction?.bucketId ?? "");
+  const [message, setMessage] = useState<string | null>(null);
+  if (!data || !transaction || transaction.type === "transfer") return null;
+  const kind: CategoryKind = transaction.type === "income" ? "income" : "expense";
+  const expense = transaction.type === "expense";
+  async function save() {
+    const result = await workspace.saveTransaction(
+      inputFromTransaction(data!, transaction!, { categoryId: categoryId || null, bucketId: expense ? bucketId || null : null, splits: [] }),
+      transaction!.id,
+    );
+    if (result.ok) workspace.closeDialog();
+    else setMessage(result.error);
+  }
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => { if (!open) workspace.closeDialog(); }}
+      title="Change category"
+      description={`${transaction.payee || "This transaction"}, ${formatMoney(transaction.amount, data.currency)} on ${formatDisplayDate(transaction.date)}.`}
+    >
+      <ChipGroup
+        label={expense ? "Expense category" : "Income category"}
+        value={categoryId}
+        onChange={setCategoryId}
+        options={choices(categoriesOf(data.categories, kind), categoryId).map((category) => ({ value: category.id, label: category.name }))}
+      />
+      {expense ? (
+        <ChipGroup
+          label="Budget bucket"
+          value={bucketId}
+          onChange={setBucketId}
+          options={choices(data.buckets, bucketId).map((bucket) => ({ value: bucket.id, label: bucket.name }))}
+        />
+      ) : null}
+      {message ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
+      <Button type="button" disabled={!categoryId || (expense && !bucketId)} onClick={() => void save()}>Save</Button>
+    </Dialog>
+  );
 }
 
 /** Tells shared files apart, so sharing again opens a fresh dialog. */
@@ -99,6 +147,15 @@ function SharedDialog({ files }: { files: File[] }) {
   );
 }
 
+/** The account of the latest transaction that is still active, or the only active account. */
+function lastUsedAccount(data: WorkspaceData | null | undefined): string {
+  if (!data) return "";
+  const active = new Set(data.accounts.filter((account) => !account.archived).map((account) => account.id));
+  const latest = [...data.transactions].sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (latest && active.has(latest.accountId)) return latest.accountId;
+  return active.size === 1 ? [...active][0] : "";
+}
+
 type TransactionDialogRequest =
   | { kind: "expense"; scan?: boolean; file?: File; prefill?: TransactionPrefill; captureId?: string }
   | { kind: "income"; prefill?: TransactionPrefill; captureId?: string }
@@ -124,7 +181,8 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
   const captureId = dialog.kind === "expense" || dialog.kind === "income" ? dialog.captureId : undefined;
   const [amount, setAmount] = useState(existing ? String(existing.amount) : prefill ? String(prefill.amount) : "");
   const [date, setDate] = useState(existing?.date ?? prefill?.date ?? todayISO());
-  const [accountId, setAccountId] = useState(existing?.accountId ?? "");
+  // A new entry starts in the account used last, the usual one.
+  const [accountId, setAccountId] = useState(existing?.accountId ?? lastUsedAccount(data));
   const [destinationAccountId, setDestinationAccountId] = useState(existing?.destinationAccountId ?? "");
   const [categoryId, setCategoryId] = useState(existing?.categoryId ?? "");
   const [bucketId, setBucketId] = useState(existing?.bucketId ?? "");
@@ -177,6 +235,7 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
   const kindCategories = categoriesOf(data.categories, categoryKind);
   const salaryAvailable = periodContaining(data.paydays, date) !== null;
   const suggestions = type === "transfer" ? [] : payeeSuggestions(data, type, payee);
+  const recentPayees = type === "transfer" ? [] : payeeSuggestions(data, type, "", 6);
 
   function changePayee(value: string) {
     setPayee(value);
@@ -237,11 +296,19 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
         setDate(read.date.value);
         if (!read.date.sure) flags.date = read.date.why;
       } else flags.date = "No date was found, so today is filled in.";
-      if (read.store) {
+      // A transfer to a wallet or bank the user has as an account (e.g. "GCash") is money moved, not spent.
+      const ownAccount = read.transfer && read.store ? ownAccountFor(data!, read.store.value) : null;
+      if (ownAccount) {
+        changeType("transfer");
+        setDestinationAccountId(ownAccount.id);
+        if (accountId === ownAccount.id) setAccountId("");
+        flags.payee = `Sent to your ${ownAccount.name} account, so this is filled in as a transfer. Change the type if it was a payment.`;
+      }
+      if (read.store && !ownAccount) {
         const known = matchKnownPayee(read.store.value, payeeSuggestions(data!, "expense", "", 500).map((item) => item.payee));
         changePayee(known ?? read.store.value);
         if (!known) flags.payee = read.store.why;
-      } else flags.payee = read.transfer ? "Enter who you sent it to." : "No store name was found.";
+      } else if (!ownAccount) flags.payee = read.transfer ? "Enter who you sent it to." : "No store name was found.";
       // A transfer's reference number helps match it to a bank statement later.
       if (read.reference) setNote((current) => current || `Ref ${read.reference}`);
       setReceipt({ step: "read", photo: photoUrl, flags });
@@ -308,7 +375,7 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
       description="Amount, date, and account are required. Payee and note are stored as text."
     >
       <>
-      {!existing && type === "expense" ? (
+      {!existing && (type === "expense" || receipt) ? (
         scanOpen || receipt ? (
           <section aria-label="Scan a receipt" className="grid gap-3 rounded-xl border border-border bg-surface-muted/60 p-3">
             <div className="flex flex-wrap gap-2">
@@ -333,7 +400,7 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
                 {/* eslint-disable-next-line @next/next/no-img-element -- a local object URL, not an optimisable image */}
                 <img src={receipt.photo} alt="The scanned receipt" className="h-24 w-[4.5rem] shrink-0 rounded-lg border border-border object-cover" />
                 <p className="text-sm">
-                  Filled in from the receipt. Check the details and choose a category and bucket, then add it.
+                  {type === "transfer" ? "Filled in from the receipt. Check the details, then add it." : "Filled in from the receipt. Check the details and choose a category and bucket, then add it."}
                 </p>
               </div>
             ) : (
@@ -346,18 +413,29 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
           </Button>
         )
       ) : null}
-      <Field label="Type" htmlFor={`${formId}-type`}>
-        <Select id={`${formId}-type`} value={type} onChange={(event) => changeType(event.target.value as TxType)}>
-          <option value="expense">Expense</option>
-          <option value="income">Income</option>
-          <option value="transfer" disabled={!canTransfer}>Transfer</option>
-        </Select>
-      </Field>
-      {type === "transfer" && !canTransfer ? <p className="text-sm text-muted-foreground">Transfer money is unavailable until at least two accounts are active.</p> : null}
       <Field label="Amount" htmlFor={`${formId}-amount`}>
-        <MoneyInput id={`${formId}-amount`} currency={currency} value={amount} onChange={(event) => setAmount(event.target.value)} />
+        <MoneyInput
+          id={`${formId}-amount`}
+          size="lg"
+          currency={currency}
+          value={amount}
+          // A quick add starts typing the amount; a scan or a draft from a notification has one already.
+          autoFocus={!existing && !scanOpen && !prefill}
+          onChange={(event) => setAmount(event.target.value)}
+        />
         {flag("amount")}
       </Field>
+      <ChipGroup
+        label="Type"
+        value={type}
+        onChange={(next) => changeType(next as TxType)}
+        options={[
+          { value: "expense", label: "Expense" },
+          { value: "income", label: "Income" },
+          { value: "transfer", label: "Transfer", disabled: !canTransfer },
+        ]}
+      />
+      {type === "transfer" && !canTransfer ? <p className="text-sm text-muted-foreground">Transfer money is unavailable until at least two accounts are active.</p> : null}
       <Field label="Date" htmlFor={`${formId}-date`}>
         <Input id={`${formId}-date`} type="date" value={date} onChange={(event) => setDate(event.target.value)} />
         {flag("date")}
@@ -405,24 +483,20 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
         />
       ) : null}
       {type !== "transfer" && !split ? (
-        <Field label={type === "income" ? "Income category" : "Expense category"} htmlFor={`${formId}-category`}>
-          <Select id={`${formId}-category`} value={categoryId} onChange={(event) => { setCategoryId(event.target.value); setTouched((current) => ({ ...current, category: true })); }}>
-            <option value="">Choose a category</option>
-            {choices(kindCategories, categoryId).map((category) => (
-              <option key={category.id} value={category.id}>{category.name}{category.archived ? " (archived)" : ""}</option>
-            ))}
-          </Select>
-        </Field>
+        <ChipGroup
+          label={type === "income" ? "Income category" : "Expense category"}
+          value={categoryId}
+          onChange={(next) => { setCategoryId(next); setTouched((current) => ({ ...current, category: true })); }}
+          options={choices(kindCategories, categoryId).map((category) => ({ value: category.id, label: `${category.name}${category.archived ? " (archived)" : ""}` }))}
+        />
       ) : null}
       {type === "expense" && !split ? (
-        <Field label="Budget bucket" htmlFor={`${formId}-bucket`}>
-          <Select id={`${formId}-bucket`} value={bucketId} onChange={(event) => { setBucketId(event.target.value); setTouched((current) => ({ ...current, bucket: true })); }}>
-            <option value="">Choose a budget bucket</option>
-            {choices(data.buckets, bucketId).map((bucket) => (
-              <option key={bucket.id} value={bucket.id}>{bucket.name}{bucket.archived ? " (archived)" : ""}</option>
-            ))}
-          </Select>
-        </Field>
+        <ChipGroup
+          label="Budget bucket"
+          value={bucketId}
+          onChange={(next) => { setBucketId(next); setTouched((current) => ({ ...current, bucket: true })); }}
+          options={choices(data.buckets, bucketId).map((bucket) => ({ value: bucket.id, label: `${bucket.name}${bucket.archived ? " (archived)" : ""}` }))}
+        />
       ) : null}
       {type === "expense" && split ? (
         <div className="grid gap-3">
@@ -463,6 +537,20 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
           onChange={(event) => changePayee(event.target.value)}
         />
         {flag("payee")}
+        {!existing && type !== "transfer" && payee.trim() === "" && recentPayees.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Recent payees">
+            {recentPayees.map((item) => (
+              <button
+                key={item.payee}
+                type="button"
+                onClick={() => changePayee(item.payee)}
+                className="min-h-8 max-w-[12rem] truncate rounded-full border border-border bg-surface-muted px-3 text-xs hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {item.payee}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {ruleUsed && !(touched.category && touched.bucket) ? <p className="text-xs text-primary">Filled in by the payee rule “{ruleUsed}”. Anything you pick yourself stays.</p> : null}
         {!ruleUsed && similarUsed && !(touched.category && touched.bucket) ? <p className="text-xs text-primary">Filled in like your earlier payee “{similarUsed}”. Change it if this one is different.</p> : null}
         {suggestions.length > 0 ? (
@@ -523,7 +611,7 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
       {check.ok ? null : <ul className="text-sm text-muted-foreground">{check.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>}
       {message ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={!check.ok} onClick={() => void save()}>{fromReceipt ? "Add expense" : "Save"}</Button>
+        <Button type="button" disabled={!check.ok} onClick={() => void save()}>{fromReceipt ? (type === "transfer" ? "Add transfer" : type === "income" ? "Add income" : "Add expense") : "Save"}</Button>
         {existing ? <Button type="button" variant="destructive" onClick={() => setConfirmDelete(true)}><Trash2 aria-hidden="true" /> Delete</Button> : null}
       </div>
       {confirmDelete && existing ? (

@@ -13,7 +13,12 @@ import {
   Download,
   Inbox,
   Landmark,
+  Copy,
   Link2,
+  List,
+  MoreHorizontal,
+  Tag,
+  Trash2,
   Lock,
   Pencil,
   Plus,
@@ -27,12 +32,14 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScheduleForm } from "@/components/dialogs";
 import { BucketMeter, ForecastStatus } from "@/components/finance";
 import { PeriodControl } from "@/components/period-control";
 import { CategoryBreakdownCard, TakeHomeCard } from "@/components/reports";
 import { BillCalendar } from "@/components/bill-calendar";
+import { SpendingCalendar } from "@/components/spending-calendar";
+import { SpendingTrendCard } from "@/components/spending-trend";
 import { BackupActions } from "@/components/backup";
 import { InstallAppButton } from "@/components/pwa";
 import { PayeeRulesCard } from "@/components/payee-rules-card";
@@ -61,6 +68,7 @@ import { figuresForBucket } from "@/lib/domain/budget";
 import { paydayWorkspaceState } from "@/lib/domain/periods";
 import { debtStatus, dueWithin30Days, frequencyLabel, nextUnpaid, occurrenceInfo, paymentProgress, unpaidOverdue } from "@/lib/domain/bills";
 import { CSV_HEADER, toCsv, type ParsedRow } from "@/lib/domain/csv";
+import { inputFromTransaction } from "@/lib/domain/mutate";
 import { addDays, diffDays, formatDisplayDate, formatMonthYear, parseISODate, todayISO } from "@/lib/domain/dates";
 import { accountBalance, accountSignedAmount, filterTransactions, groupByDay, periodCashFlow, type LedgerFilters } from "@/lib/domain/ledger";
 import { formatMoney, parseMoneyInput, roundMoney } from "@/lib/domain/money";
@@ -191,7 +199,50 @@ function cashFlowAmount(transaction: Transaction, signedForAccount?: string) {
   return 0;
 }
 
+const ROW_OPENED = "kinsenas-ledger-row-opened";
+const TRAY_WIDTH = 192;
+
+/**
+ * One ledger row. Swipe it left (or use "More actions") for Duplicate, Category and Delete; delete asks for a
+ * second tap. Only one row is open at a time.
+ */
 function LedgerRow({ data, transaction, onEdit, signedForAccount }: { data: WorkspaceData; transaction: Transaction; onEdit: (id: string) => void; signedForAccount?: string }) {
+  const workspace = useWorkspace();
+  const [open, setOpen] = useState(false);
+  const [drag, setDrag] = useState<number | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const start = useRef<{ x: number; y: number; moved: boolean; base: number } | null>(null);
+  const suppressClick = useRef(false);
+  useEffect(() => {
+    const close = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== transaction.id) {
+        setOpen(false);
+        setConfirming(false);
+      }
+    };
+    window.addEventListener(ROW_OPENED, close);
+    return () => window.removeEventListener(ROW_OPENED, close);
+  }, [transaction.id]);
+  function show(next: boolean) {
+    setOpen(next);
+    if (!next) setConfirming(false);
+    if (next) window.dispatchEvent(new CustomEvent(ROW_OPENED, { detail: transaction.id }));
+  }
+  const offset = drag ?? (open ? -TRAY_WIDTH : 0);
+  const splitExpense = data.splits.some((split) => split.transactionId === transaction.id);
+  async function duplicate() {
+    show(false);
+    await workspace.saveTransaction(inputFromTransaction(data, transaction, { date: todayISO(), paydaySalary: false }));
+  }
+  async function remove() {
+    if (!confirming) {
+      setConfirming(true);
+      return;
+    }
+    show(false);
+    await workspace.deleteTransaction(transaction.id);
+  }
+
   const style = rowStyle(data, transaction);
   const payee = payeeLabel(data, transaction);
   const account = transaction.type === "transfer"
@@ -214,23 +265,98 @@ function LedgerRow({ data, transaction, onEdit, signedForAccount }: { data: Work
     amount = formatMoney(transaction.amount, data.currency);
     tone = "text-muted-foreground";
   }
+  const trayButton = "flex h-full flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
   return (
-    <li className="group">
-      <button
-        type="button"
-        className="flex w-full min-w-0 items-center gap-3 rounded-xl pl-1 text-left hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label={`Edit ${payee} on ${formatDisplayDate(transaction.date)}`}
-        onClick={() => onEdit(transaction.id)}
+    <li
+      className="group relative overflow-hidden rounded-xl"
+      onPointerDown={(event) => {
+        if (event.pointerType === "mouse") return;
+        start.current = { x: event.clientX, y: event.clientY, moved: false, base: open ? -TRAY_WIDTH : 0 };
+      }}
+      onPointerMove={(event) => {
+        const from = start.current;
+        if (!from) return;
+        const dx = event.clientX - from.x;
+        if (!from.moved) {
+          if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(event.clientY - from.y)) return;
+          from.moved = true;
+        }
+        setDrag(Math.min(0, Math.max(-TRAY_WIDTH, from.base + dx)));
+      }}
+      onPointerUp={() => {
+        const from = start.current;
+        start.current = null;
+        if (!from?.moved) return;
+        // Some browsers send a click after a swipe and some don't; ignore one only right after it.
+        suppressClick.current = true;
+        window.setTimeout(() => { suppressClick.current = false; }, 350);
+        show((drag ?? 0) < -TRAY_WIDTH / 3);
+        setDrag(null);
+      }}
+      onPointerCancel={() => {
+        start.current = null;
+        setDrag(null);
+      }}
+      onClickCapture={(event) => {
+        // The tap that ends a swipe is not an edit.
+        if (suppressClick.current) {
+          suppressClick.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+    >
+      <div
+        className="absolute inset-y-0 right-0 flex"
+        style={{ width: TRAY_WIDTH }}
+        aria-hidden={!open}
+        inert={!open}
       >
-        <IconCircle icon={style.icon} color={style.color} />
-        <span className="flex min-h-14 min-w-0 flex-1 items-center gap-3 border-b border-border pr-1 group-last:border-b-0">
-          <span className="grid min-w-0 flex-1">
-            <span className="truncate text-sm font-medium">{payee}</span>
-            <span className="truncate text-xs text-muted-foreground">{caption}</span>
+        <button type="button" className={cn(trayButton, "bg-surface-muted text-foreground")} onClick={() => void duplicate()}>
+          <Copy aria-hidden="true" className="h-4 w-4" /> Duplicate
+        </button>
+        <button
+          type="button"
+          className={cn(trayButton, "bg-primary-soft text-primary disabled:opacity-40")}
+          disabled={transaction.type === "transfer"}
+          onClick={() => { show(false); workspace.openDialog(splitExpense ? { kind: "transaction", id: transaction.id } : { kind: "recategorize", id: transaction.id }); }}
+        >
+          <Tag aria-hidden="true" className="h-4 w-4" /> Category
+        </button>
+        <button type="button" className={cn(trayButton, "bg-negative text-background")} onClick={() => void remove()}>
+          <Trash2 aria-hidden="true" className="h-4 w-4" /> {confirming ? "Confirm" : "Delete"}
+        </button>
+      </div>
+      <div
+        className={cn("relative flex items-center bg-surface", drag === null && "transition-transform duration-200")}
+        style={{ transform: `translateX(${offset}px)`, touchAction: "pan-y" }}
+      >
+        <button
+          type="button"
+          className="flex w-full min-w-0 items-center gap-3 rounded-xl pl-1 text-left hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={`Edit ${payee} on ${formatDisplayDate(transaction.date)}`}
+          onClick={() => (open ? show(false) : onEdit(transaction.id))}
+        >
+          <IconCircle icon={style.icon} color={style.color} />
+          <span className="flex min-h-14 min-w-0 flex-1 items-center gap-3 border-b border-border pr-1 group-last:border-b-0">
+            <span className="grid min-w-0 flex-1">
+              <span className="truncate text-sm font-medium">{payee}</span>
+              <span className="truncate text-xs text-muted-foreground">{caption}</span>
+            </span>
+            <span className={cn("amount text-sm font-medium", tone)}>{amount}</span>
           </span>
-          <span className={cn("amount text-sm font-medium", tone)}>{amount}</span>
-        </span>
-      </button>
+        </button>
+        {/* For keyboards, screen readers and mice: the same actions as the swipe. */}
+        <button
+          type="button"
+          aria-label={`More actions for ${payee}`}
+          aria-expanded={open}
+          onClick={() => show(!open)}
+          className="sr-only focus-visible:not-sr-only md:not-sr-only md:ml-1 md:inline-flex md:h-9 md:w-9 md:shrink-0 md:items-center md:justify-center md:rounded-lg md:text-muted-foreground md:opacity-0 md:group-hover:opacity-100 md:hover:bg-surface-muted md:focus-visible:opacity-100 md:focus-visible:ring-2 md:focus-visible:ring-ring md:focus-visible:outline-none"
+        >
+          <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+        </button>
+      </div>
     </li>
   );
 }
@@ -333,6 +459,15 @@ export function OverviewScreen() {
                     {formatMoney(forecast.leftToSpend, data.currency)}
                   </p>
                   {(() => {
+                    const daysLeft = diffDays(period.end, todayISO()) + 1;
+                    if (daysLeft < 1 || forecast.leftToSpend <= 0) return null;
+                    return (
+                      <p className="amount mt-2 text-sm font-medium text-white/85">
+                        About {formatMoney(roundMoney(forecast.leftToSpend / daysLeft), data.currency)} a day until payday
+                      </p>
+                    );
+                  })()}
+                  {(() => {
                     const planned = forecast.plannedTakeHome;
                     const used = planned > 0 ? Math.min(100, Math.max(0, ((planned - forecast.leftToSpend) / planned) * 100)) : 0;
                     return (
@@ -343,7 +478,7 @@ export function OverviewScreen() {
                         <p className="amount flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-white/75">
                           <span>{formatMoney(planned, data.currency)} planned take-home</span>
                           {forecast.leftToSpend < 0 ? (
-                            <span className="rounded-full bg-white px-2 py-0.5 font-semibold text-negative">Over plan</span>
+                            <span className="rounded-full bg-white px-2 py-0.5 font-semibold text-[#b91c1c]">Over plan</span>
                           ) : (
                             <span>{Math.round(used)}% used</span>
                           )}
@@ -359,17 +494,11 @@ export function OverviewScreen() {
                 </div>
               )}
             </section>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <StatTile label="Income" value={formatMoney(flow.income, data.currency, flow.income === 0 ? "auto" : "always")} tone={flow.income > 0 ? "text-positive" : undefined} />
-              <StatTile label="Expenses" value={formatMoney(-flow.expenses, data.currency, flow.expenses === 0 ? "auto" : "always")} />
-              <StatTile label="Net cash flow" value={formatMoney(flow.net, data.currency, flow.net === 0 ? "auto" : "always")} tone={flow.net < 0 ? "text-negative" : flow.net > 0 ? "text-positive" : undefined} />
-            </div>
+            {/* What needs attention first: bills due before payday, then the budgets; details further down. */}
+            <BillsDueCard data={data} period={period} />
             <div className="grid min-w-0 gap-4 lg:grid-cols-2 lg:items-start">
               <div className="grid min-w-0 gap-4">
                 <PaydayForecastCard data={data} forecast={forecast} />
-                <TakeHomeCard data={data} period={period} titleId="overview-take-home" />
-              </div>
-              <div className="grid min-w-0 gap-4">
                 {otherBuckets.length > 0 ? (
                   <Card aria-labelledby="other-budgets-title">
                     <SectionTitle id="other-budgets-title">Other budgets</SectionTitle>
@@ -382,6 +511,8 @@ export function OverviewScreen() {
                     </ul>
                   </Card>
                 ) : null}
+              </div>
+              <div className="grid min-w-0 gap-4">
                 <Card aria-labelledby="recent-title">
                   <div className="flex items-center justify-between gap-2">
                     <SectionTitle id="recent-title">Recent transactions</SectionTitle>
@@ -397,12 +528,67 @@ export function OverviewScreen() {
                     </div>
                   )}
                 </Card>
+                <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
+                  <StatTile label="Income" value={formatMoney(flow.income, data.currency, flow.income === 0 ? "auto" : "always")} tone={flow.income > 0 ? "text-positive" : undefined} />
+                  <StatTile label="Expenses" value={formatMoney(-flow.expenses, data.currency, flow.expenses === 0 ? "auto" : "always")} />
+                  <StatTile label="Net cash flow" value={formatMoney(flow.net, data.currency, flow.net === 0 ? "auto" : "always")} tone={flow.net < 0 ? "text-negative" : flow.net > 0 ? "text-positive" : undefined} />
+                </div>
+                <TakeHomeCard data={data} period={period} titleId="overview-take-home" />
               </div>
             </div>
           </div>
         );
       }}
     </PageGate>
+  );
+}
+
+/** Bills overdue or due before this payday period ends, so they are seen before spending the rest. */
+function BillsDueCard({ data, period }: { data: WorkspaceData; period: { start: string; end: string } }) {
+  const workspace = useWorkspace();
+  const today = todayISO();
+  const overdue = data.bills.flatMap((bill) => unpaidOverdue(bill, data, today).map((date) => ({ bill, date, late: true })));
+  const due = data.bills
+    .flatMap((bill) => dueWithin30Days(bill, data, today).map((date) => ({ bill, date, late: false })))
+    .filter((item) => item.date <= period.end);
+  const items = [...overdue, ...due].sort((a, b) => a.date.localeCompare(b.date));
+  if (items.length === 0) return null;
+  const total = roundMoney(items.reduce((sum, item) => sum + occurrenceInfo(item.bill, item.date, data).expected - occurrenceInfo(item.bill, item.date, data).paid, 0));
+  return (
+    <Card aria-labelledby="bills-due-title">
+      <div className="flex items-center justify-between gap-2">
+        <div className="grid">
+          <SectionTitle id="bills-due-title">Bills before payday</SectionTitle>
+          <p className="amount text-xs text-muted-foreground">{items.length} {items.length === 1 ? "bill" : "bills"} · {formatMoney(total, data.currency)} still to pay</p>
+        </div>
+        <Link className="inline-flex h-10 items-center gap-1 rounded-xl px-2 text-sm font-medium text-primary hover:bg-primary-soft" href="/planner">
+          Planner <ChevronRight aria-hidden="true" className="h-4 w-4" />
+        </Link>
+      </div>
+      <ul className="mt-2">
+        {items.slice(0, 4).map(({ bill, date, late }) => (
+          <li key={`${bill.id}-${date}`} className="group">
+            <button
+              type="button"
+              className="flex min-h-12 w-full items-center gap-3 rounded-xl text-left hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={`Pay or skip ${bill.name}, due ${formatDisplayDate(date)}${late ? ", overdue" : ""}`}
+              onClick={() => workspace.openDialog({ kind: "link-bill", billId: bill.id, occurrenceDate: date })}
+            >
+              <IconCircle icon={CalendarClock} color={late ? "var(--negative)" : "var(--accent)"} />
+              <span className="grid min-w-0 flex-1">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-sm font-medium">{bill.name}</span>
+                  {late ? <Badge tone="negative">Overdue</Badge> : null}
+                </span>
+                <span className="text-xs text-muted-foreground">Due {formatDisplayDate(date)}</span>
+              </span>
+              <span className="amount pr-1 text-sm font-medium">{formatMoney(bill.expectedAmount, data.currency)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {items.length > 4 ? <p className="mt-1 text-xs text-muted-foreground">and {items.length - 4} more in the Planner.</p> : null}
+    </Card>
   );
 }
 
@@ -511,6 +697,7 @@ export function TransactionsScreen() {
     >
       {(data) => {
         const rows = filterTransactions(data, filters);
+        const calendar = params.get("view") === "calendar";
         const chips = [
           filters.from ? { key: "from", label: `From ${formatDisplayDate(filters.from)}` } : null,
           filters.through ? { key: "through", label: `To ${formatDisplayDate(filters.through)}` } : null,
@@ -544,7 +731,26 @@ export function TransactionsScreen() {
                 <Button type="button" variant="outline" size="icon" className="hidden h-11 w-11 sm:inline-flex" aria-label="Import CSV" title="Import CSV" onClick={() => workspace.openDialog({ kind: "import" })}><Upload aria-hidden="true" /></Button>
                 <Button type="button" variant="outline" size="icon" className="hidden h-11 w-11 sm:inline-flex" aria-label="Export CSV" title="Export CSV" onClick={() => downloadCsv(data, rows)}><Download aria-hidden="true" /></Button>
               </div>
-              <div role="group" aria-label="Type" className="grid h-10 grid-cols-4 rounded-xl bg-surface-muted p-1">
+              <div role="group" aria-label="View" className="grid h-10 grid-cols-2 rounded-xl bg-surface-muted p-1">
+                {([["", "List", List], ["calendar", "Calendar", CalendarDays]] as const).map(([value, label, Icon]) => {
+                  const active = (calendar ? "calendar" : "") === value;
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => update("view", value)}
+                      className={cn(
+                        "inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        active ? "bg-surface font-medium text-foreground shadow-sm" : "text-muted-foreground",
+                      )}
+                    >
+                      <Icon aria-hidden="true" className="h-4 w-4" /> {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div role="group" aria-label="Type" className={cn("grid h-10 grid-cols-4 rounded-xl bg-surface-muted p-1", calendar && "hidden")}>
                 {TYPE_OPTIONS.map((option) => {
                   const active = (filters.type ?? "") === option.value;
                   return (
@@ -613,6 +819,22 @@ export function TransactionsScreen() {
                 </div>
               ) : null}
             </div>
+            {calendar ? (
+              <Card>
+                <SpendingCalendar
+                  // The month grid shows whole months; the date filters apply to the list.
+                  rows={filterTransactions(data, { ...filters, from: null, through: null, type: null })}
+                  currency={data.currency}
+                  onPickDay={(date) => {
+                    const next = new URLSearchParams(params.toString());
+                    next.set("from", date);
+                    next.set("through", date);
+                    next.delete("view");
+                    replace(next);
+                  }}
+                />
+              </Card>
+            ) : (
             <Card className="px-3 md:px-4">
               {rows.length === 0 ? (
                 filtered ? (
@@ -624,6 +846,7 @@ export function TransactionsScreen() {
                 <LedgerList data={data} rows={rows} onEdit={(id) => workspace.openDialog({ kind: "transaction", id })} />
               )}
             </Card>
+            )}
           </>
         );
       }}
@@ -703,6 +926,7 @@ export function BudgetsScreen() {
                 active.map((bucket) => <BucketCard key={`${bucket.id}-${period.start}`} data={data} bucketId={bucket.id} />)
               )}
               <CategoryBreakdownCard data={data} period={period} />
+              <SpendingTrendCard data={data} period={period} />
             </section>
             <PlanForm key={period.start} />
           </div>
@@ -1130,6 +1354,25 @@ function CategoryList({ data, kind }: { data: WorkspaceData; kind: CategoryKind 
   );
 }
 
+const SETTINGS_GROUPS = [
+  { id: "accounts", label: "Accounts" },
+  { id: "categories", label: "Categories" },
+  { id: "automation", label: "Automation" },
+  { id: "data", label: "Data" },
+];
+
+function SettingsGroup({ id, title, hint, children }: { id: string; title: string; hint: string; children: React.ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-group`} className="grid scroll-mt-32 gap-3 md:scroll-mt-16">
+      <div className="px-1">
+        <h2 id={`${id}-group`} className="text-xs font-semibold tracking-[0.06em] text-muted-foreground uppercase">{title}</h2>
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export function SettingsScreen() {
   const workspace = useWorkspace();
   const [message, setMessage] = useState<string | null>(null);
@@ -1138,40 +1381,59 @@ export function SettingsScreen() {
       {(data) => {
         const locked = hasFinancialRecord(data);
         return (
-          <div className="grid min-w-0 gap-4 lg:max-w-2xl">
-            <Card aria-labelledby="workspace-title">
-              <SectionTitle id="workspace-title">Workspace</SectionTitle>
-              <div className="mt-3 grid gap-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="currency" className="text-sm font-medium">Currency</label>
-                  {locked ? <Badge tone="neutral"><Lock aria-hidden="true" className="mr-1 h-3 w-3" />Locked</Badge> : null}
+          <div className="grid min-w-0 gap-6 lg:max-w-2xl">
+            {/* Jump links: the page is long on a phone. */}
+            <nav aria-label="Settings sections" className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 -mx-1 md:top-0 flex gap-1.5 overflow-x-auto bg-background/90 px-1 py-2 backdrop-blur">
+              {SETTINGS_GROUPS.map((group) => (
+                <a key={group.id} href={`#${group.id}`} className="shrink-0 rounded-full border border-border bg-surface px-2.5 py-1.5 text-[13px] hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {group.label}
+                </a>
+              ))}
+            </nav>
+            <SettingsGroup id="accounts" title="Accounts" hint="Your accounts and the workspace currency.">
+              <Card aria-labelledby="workspace-title">
+                <SectionTitle id="workspace-title">Workspace</SectionTitle>
+                <div className="mt-3 grid gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="currency" className="text-sm font-medium">Currency</label>
+                    {locked ? <Badge tone="neutral"><Lock aria-hidden="true" className="mr-1 h-3 w-3" />Locked</Badge> : null}
+                  </div>
+                  <Select id="currency" aria-describedby="currency-hint" value={data.currency} disabled={locked} onChange={(event) => void workspace.setCurrency(event.target.value).then((result) => setMessage(result.ok ? null : result.error))}>
+                    {CURRENCIES.map((currency) => <option key={currency} value={currency}>{currency}</option>)}
+                  </Select>
+                  <p id="currency-hint" className="text-xs text-muted-foreground">
+                    {locked ? `Locked because ${CURRENCY_LOCK_REASON}` : "Editable until the first record."}
+                  </p>
                 </div>
-                <Select id="currency" aria-describedby="currency-hint" value={data.currency} disabled={locked} onChange={(event) => void workspace.setCurrency(event.target.value).then((result) => setMessage(result.ok ? null : result.error))}>
-                  {CURRENCIES.map((currency) => <option key={currency} value={currency}>{currency}</option>)}
-                </Select>
-                <p id="currency-hint" className="text-xs text-muted-foreground">
-                  {locked ? `Locked because ${CURRENCY_LOCK_REASON}` : "Editable until the first record."}
-                </p>
-              </div>
-              {message ? <p role="alert" className="mt-2 text-sm text-negative">{message}</p> : null}
-            </Card>
-            <CategoryList data={data} kind="income" />
-            <CategoryList data={data} kind="expense" />
-            <PayeeRulesCard data={data} />
-            <RemindersCard data={data} />
-            <CaptureSettingsCard />
-            <DuplicatesCard data={data} />
-            <Card aria-labelledby="data-title">
-              <SectionTitle id="data-title">Data</SectionTitle>
-              <p className="mt-0.5 text-xs text-muted-foreground">CSV columns:</p>
-              <p className="mt-1 overflow-x-auto rounded-lg bg-surface-muted px-2 py-1.5 font-mono text-xs break-all">{CSV_HEADER.join(",")}</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button type="button" variant="outline" onClick={() => workspace.openDialog({ kind: "import" })}><Upload aria-hidden="true" /> Import CSV</Button>
-                <Button type="button" variant="outline" onClick={() => downloadCsv(data, data.transactions)}><Download aria-hidden="true" /> Export CSV</Button>
-                <InstallAppButton />
-              </div>
-              <BackupActions data={data} />
-            </Card>
+                {message ? <p role="alert" className="mt-2 text-sm text-negative">{message}</p> : null}
+                <Button asChild variant="outline" className="mt-3">
+                  <Link href="/accounts"><Wallet aria-hidden="true" /> Manage accounts ({data.accounts.filter((account) => !account.archived).length})</Link>
+                </Button>
+              </Card>
+            </SettingsGroup>
+            <SettingsGroup id="categories" title="Categories" hint="What you sort income and spending into.">
+              <CategoryList data={data} kind="income" />
+              <CategoryList data={data} kind="expense" />
+            </SettingsGroup>
+            <SettingsGroup id="automation" title="Automation" hint="What Kinsenas fills in or reminds you of by itself.">
+              <PayeeRulesCard data={data} />
+              <RemindersCard data={data} />
+              <CaptureSettingsCard />
+            </SettingsGroup>
+            <SettingsGroup id="data" title="Data" hint="Import, export, backups and clean-up.">
+              <Card aria-labelledby="data-title">
+                <SectionTitle id="data-title">Import and export</SectionTitle>
+                <p className="mt-0.5 text-xs text-muted-foreground">CSV columns:</p>
+                <p className="mt-1 overflow-x-auto rounded-lg bg-surface-muted px-2 py-1.5 font-mono text-xs break-all">{CSV_HEADER.join(",")}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" onClick={() => workspace.openDialog({ kind: "import" })}><Upload aria-hidden="true" /> Import CSV</Button>
+                  <Button type="button" variant="outline" onClick={() => downloadCsv(data, data.transactions)}><Download aria-hidden="true" /> Export CSV</Button>
+                  <InstallAppButton />
+                </div>
+                <BackupActions data={data} />
+              </Card>
+              <DuplicatesCard data={data} />
+            </SettingsGroup>
           </div>
         );
       }}

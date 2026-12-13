@@ -110,3 +110,70 @@ describe("transfer receipts", () => {
     expect(read).toMatchObject({ transfer: true, total: { value: 75 }, date: { value: "2026-11-28" }, store: null, reference: "0001 234 567890" });
   });
 });
+
+describe("amount math", () => {
+  it("works out simple sums and keeps plain amounts as they were", async () => {
+    const { evaluateAmount, hasOperator } = await import("../lib/domain/calc");
+    const { parseMoneyInput } = await import("../lib/domain/money");
+    expect(evaluateAmount("120+45.50")).toBe(165.5);
+    expect(evaluateAmount("1,200 / 3")).toBe(400);
+    expect(evaluateAmount("(80+20)×2 - 10")).toBe(190);
+    expect(evaluateAmount("10/3")).toBe(3.33);
+    expect(evaluateAmount("5/0")).toBeNull();
+    expect(evaluateAmount("2+")).toBeNull();
+    expect(evaluateAmount("alert(1)")).toBeNull();
+    expect(hasOperator("-50")).toBe(false);
+    expect(hasOperator("100-50")).toBe(true);
+    expect(parseMoneyInput("250+50")).toBe(300);
+    expect(parseMoneyInput("1,500.25")).toBe(1500.25);
+    expect(parseMoneyInput("50-80")).toBeNull();
+    expect(parseMoneyInput("12.5")).toBe(12.5);
+  });
+});
+
+describe("spending calendar, trend and own-account transfers", () => {
+  it("adds up each day's expenses only", async () => {
+    const { monthSpending, spendingLevel } = await import("../lib/domain/spending-calendar");
+    const rows = [
+      { type: "expense" as const, amount: 100, date: "2026-12-01" },
+      { type: "expense" as const, amount: 50.5, date: "2026-12-01" },
+      { type: "income" as const, amount: 999, date: "2026-12-02" },
+      { type: "transfer" as const, amount: 400, date: "2026-12-03" },
+      { type: "expense" as const, amount: 20, date: "2026-11-30" },
+    ];
+    const month = monthSpending(rows, 2026, 12);
+    expect(month.days).toHaveLength(31);
+    expect(month.days[0]).toEqual({ date: "2026-12-01", spent: 150.5, count: 2 });
+    expect(month.total).toBe(150.5);
+    expect(spendingLevel(150.5, month.busiest)).toBe(4);
+    expect(spendingLevel(0, month.busiest)).toBe(0);
+  });
+
+  it("lists spending per payday period, oldest first", async () => {
+    const { paydayTrend } = await import("../lib/domain/trend");
+    const data = buildFilledSample();
+    const latest = data.paydays[data.paydays.length - 2];
+    const { periodContaining } = await import("../lib/domain/periods");
+    const period = periodContaining(data.paydays, latest)!;
+    const trend = paydayTrend(data, period, 6);
+    expect(trend.length).toBeGreaterThanOrEqual(1);
+    expect(trend[trend.length - 1].period).toEqual(period);
+    for (let i = 1; i < trend.length; i++) expect(trend[i - 1].period.end < trend[i].period.start).toBe(true);
+  });
+
+  it("matches a transfer receipt's wallet to the user's own account", async () => {
+    const { ownAccountFor } = await import("../lib/domain/receipt");
+    const accounts = [{ id: "a", name: "Checking" }, { id: "g", name: "My GCash" }, { id: "old", name: "Maya", archived: true }];
+    expect(ownAccountFor({ accounts }, "GCash")?.id).toBe("g");
+    expect(ownAccountFor({ accounts }, "Maya")).toBeNull();
+    expect(ownAccountFor({ accounts }, "Sample Receiver")).toBeNull();
+  });
+
+  it("copies a transaction with its split lines", async () => {
+    const { inputFromTransaction } = await import("../lib/domain/mutate");
+    const data = buildFilledSample();
+    const expense = data.transactions.find((item) => item.type === "expense")!;
+    const copy = inputFromTransaction(data, expense, { date: "2026-12-13" });
+    expect(copy).toMatchObject({ type: "expense", amount: expense.amount, date: "2026-12-13", accountId: expense.accountId, payee: expense.payee });
+  });
+});

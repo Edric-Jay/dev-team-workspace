@@ -237,6 +237,31 @@ export type TransactionInput = {
   paydaySalary?: boolean;
 };
 
+/** The input that saves `transaction` again as it is, with its split lines; the base for a copy or a quick edit. */
+export function inputFromTransaction(
+  data: Pick<WorkspaceData, "splits">,
+  transaction: Transaction,
+  changes: Partial<TransactionInput> = {},
+): TransactionInput {
+  const splits = data.splits.filter((split) => split.transactionId === transaction.id);
+  return {
+    type: transaction.type,
+    amount: transaction.amount,
+    date: transaction.date,
+    accountId: transaction.accountId,
+    destinationAccountId: transaction.destinationAccountId,
+    categoryId: transaction.categoryId,
+    bucketId: transaction.bucketId,
+    payee: transaction.payee,
+    note: transaction.note,
+    savingsContribution: Boolean(transaction.savingsGoalId),
+    savingsGoalId: transaction.savingsGoalId,
+    splits: splits.map((split) => ({ categoryId: split.categoryId, bucketId: split.bucketId, amount: split.amount })),
+    paydaySalary: transaction.paydaySalary,
+    ...changes,
+  };
+}
+
 function draftFrom(input: TransactionInput): TransactionDraft {
   return {
     type: input.type,

@@ -1,7 +1,7 @@
 ---
 stage: development
-status: widget quick add, similar-payee suggestions with one-tap rules, and notification capture reported; tests and build pass, lint at the 7-error baseline, APK rebuilt; payee_rules migration still not applied
-handoff: projects/kinsenas/.icm/handoffs/2026-12-13T150000Z-frontend-developer.md
+status: two APK editions (standard, capture), spending calendar, Overview reorder, quicker Add form with amount math, payday trend chart, Settings groups, swipe actions and dark-mode fixes reported; tests and build pass, lint at the 7-error baseline; payee_rules migration still not applied
+handoff: projects/kinsenas/.icm/handoffs/2026-12-13T170000Z-frontend-developer.md
 ---
 # Project workflow state - where this project is now
 

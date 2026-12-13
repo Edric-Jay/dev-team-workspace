@@ -16,7 +16,7 @@ function Money({ value, currency, sign = "auto" }: { value: number; currency: st
   return <span className="amount">{formatMoney(value, currency, sign)}</span>;
 }
 
-function CategoryTable({ id, title, totals, currency }: { id: string; title: string; totals: CategoryTotals; currency: string }) {
+function CategoryTable({ id, title, totals, currency, period }: { id: string; title: string; totals: CategoryTotals; currency: string; period?: { start: string; end: string } }) {
   const rows = totals.rows.filter((row) => row.total > 0);
   return (
     <Card aria-labelledby={id} className="break-inside-avoid">
@@ -35,7 +35,12 @@ function CategoryTable({ id, title, totals, currency }: { id: string; title: str
           <tbody>
             {rows.map((row) => (
               <tr key={row.categoryId} className="border-t border-border">
-                <th scope="row" className="py-1.5 text-left font-normal">{row.name}{row.archived ? " (archived)" : ""}</th>
+                <th scope="row" className="py-1.5 text-left font-normal">
+                  {period ? (
+                    <Link className="underline-offset-2 hover:underline print:no-underline" href={`/transactions?category=${row.categoryId}&from=${period.start}&through=${period.end}`}>{row.name}</Link>
+                  ) : row.name}
+                  {row.archived ? " (archived)" : ""}
+                </th>
                 <td className="py-1.5 text-right"><Money value={row.total} currency={currency} /></td>
                 <td className="py-1.5 text-right text-muted-foreground">{Math.round(row.share * 100)}%</td>
               </tr>
@@ -90,8 +95,8 @@ function Report({ data }: { data: WorkspaceData }) {
         </dl>
       </Card>
       <div className="grid gap-4 md:grid-cols-2 print:grid-cols-2">
-        <CategoryTable id="report-income" title="Income by category" totals={report.income} currency={currency} />
-        <CategoryTable id="report-expenses" title="Expenses by category" totals={report.expenses} currency={currency} />
+        <CategoryTable id="report-income" title="Income by category" totals={report.income} currency={currency} period={period} />
+        <CategoryTable id="report-expenses" title="Expenses by category" totals={report.expenses} currency={currency} period={period} />
       </div>
       <Card aria-labelledby="report-buckets" className="break-inside-avoid">
         <SectionTitle id="report-buckets">Budget buckets</SectionTitle>

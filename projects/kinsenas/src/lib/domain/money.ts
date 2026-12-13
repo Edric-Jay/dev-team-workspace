@@ -1,4 +1,5 @@
 /** Currency amounts are decimal dollars rounded to the nearest cent. */
+import { evaluateAmount, hasOperator } from "./calc";
 
 export function roundMoney(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -9,8 +10,15 @@ export function moneyEquals(a: number, b: number): boolean {
   return Math.round(a * 100) === Math.round(b * 100);
 }
 
+/** An amount typed in a form: "120.50", "1,200", or simple math such as "120+45.50" (see calc.ts). */
 export function parseMoneyInput(value: string, allowNegative = false): number | null {
-  const trimmed = value.trim();
+  const plain = value.trim().replace(/,(?=\d{3}\b)/g, "");
+  if (hasOperator(plain)) {
+    const result = evaluateAmount(plain);
+    if (result === null || (!allowNegative && result <= 0) || (allowNegative && result === 0)) return null;
+    return roundMoney(result);
+  }
+  const trimmed = plain;
   const pattern = allowNegative ? /^-?\d+(\.\d{1,2})?$/ : /^\d+(\.\d{1,2})?$/;
   if (!pattern.test(trimmed)) return null;
   const amount = roundMoney(Number(trimmed));
