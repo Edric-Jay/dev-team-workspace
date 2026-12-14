@@ -41,6 +41,8 @@ import { BillCalendar } from "@/components/bill-calendar";
 import { SpendingCalendar } from "@/components/spending-calendar";
 import { SpendingTrendCard } from "@/components/spending-trend";
 import { PageSkeleton, type SkeletonKind } from "@/components/skeletons";
+import { SplashScreen } from "@/components/splash";
+import { AndroidAppCard } from "@/components/app-release";
 import { AnimatePresence, motion } from "framer-motion";
 import { BackupActions } from "@/components/backup";
 import { InstallAppButton } from "@/components/pwa";
@@ -222,6 +224,14 @@ const TRAY_WIDTH = 192;
  * One ledger row. Swipe it left (or use "More actions") for Duplicate, Category and Delete; delete asks for a
  * second tap. Only one row is open at a time.
  */
+/** "Transfer", or for money set aside, where it counts: the goal's name, else the bucket's ("Savings"). */
+function transferLabel(data: WorkspaceData, transaction: Transaction): string {
+  const goal = transaction.savingsGoalId ? data.goals.find((item) => item.id === transaction.savingsGoalId) : null;
+  if (goal) return `Saved · ${goal.name}`;
+  const bucket = transaction.bucketId ? data.buckets.find((item) => item.id === transaction.bucketId) : null;
+  return bucket ? `Saved · ${bucket.name}` : "Transfer";
+}
+
 function LedgerRow({ data, transaction, onEdit, signedForAccount }: { data: WorkspaceData; transaction: Transaction; onEdit: (id: string) => void; signedForAccount?: string }) {
   const workspace = useWorkspace();
   const [open, setOpen] = useState(false);
@@ -264,7 +274,7 @@ function LedgerRow({ data, transaction, onEdit, signedForAccount }: { data: Work
   const account = transaction.type === "transfer"
     ? `${labelOf(data.accounts, transaction.accountId)} to ${labelOf(data.accounts, transaction.destinationAccountId)}`
     : labelOf(data.accounts, transaction.accountId);
-  const caption = [transaction.type === "transfer" ? "Transfer" : categoryName(data, transaction), account].filter(Boolean).join(" · ");
+  const caption = [transaction.type === "transfer" ? transferLabel(data, transaction) : categoryName(data, transaction), account].filter(Boolean).join(" · ");
   let amount: string;
   let tone: string;
   if (signedForAccount) {
@@ -1387,6 +1397,7 @@ const SETTINGS_GROUPS = [
   { id: "categories", label: "Categories" },
   { id: "automation", label: "Automation" },
   { id: "data", label: "Data" },
+  { id: "app", label: "App" },
 ];
 
 function SettingsGroup({ id, title, hint, children }: { id: string; title: string; hint: string; children: React.ReactNode }) {
@@ -1462,6 +1473,9 @@ export function SettingsScreen() {
               </Card>
               <DuplicatesCard data={data} />
             </SettingsGroup>
+            <SettingsGroup id="app" title="App" hint="The Android app and its updates.">
+              <AndroidAppCard />
+            </SettingsGroup>
           </div>
         );
       }}
@@ -1501,9 +1515,9 @@ export function AuthScreen() {
     const timer = window.setTimeout(() => setCooldown(cooldown - 1), 1000);
     return () => window.clearTimeout(timer);
   }, [cooldown]);
-  if (!hydrated || workspace.mode === "loading") return <p role="status" className="p-6 text-sm text-muted-foreground">Loading Kinsenas…</p>;
+  if (!hydrated || workspace.mode === "loading") return <SplashScreen />;
   if (workspace.mode === "sample" || workspace.mode === "user") {
-    return <p role="status" className="p-6 text-sm text-muted-foreground">Opening your workspace…</p>;
+    return <SplashScreen message="Opening your workspace…" />;
   }
   async function submit(event: React.FormEvent) {
     event.preventDefault();

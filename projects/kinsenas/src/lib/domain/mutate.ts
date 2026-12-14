@@ -3,7 +3,7 @@ import { parseISODate } from "./dates";
 import { isOccurrence, occurrenceInfo, scheduleError } from "./bills";
 import type { ParsedRow } from "./csv";
 import { roundMoney } from "./money";
-import { savingsDeltas } from "./ledger";
+import { isSavingsTransfer, savingsDeltas } from "./ledger";
 import { shareLimits } from "./plan";
 import { canSavePlan, canSaveTransaction, type TransactionDraft } from "./validation";
 import type {
@@ -254,12 +254,17 @@ export function inputFromTransaction(
     bucketId: transaction.bucketId,
     payee: transaction.payee,
     note: transaction.note,
-    savingsContribution: Boolean(transaction.savingsGoalId),
+    savingsContribution: isSavingsTransfer(transaction),
     savingsGoalId: transaction.savingsGoalId,
     splits: splits.map((split) => ({ categoryId: split.categoryId, bucketId: split.bucketId, amount: split.amount })),
     paydaySalary: transaction.paydaySalary,
     ...changes,
   };
+}
+
+/** A transfer marked as savings with no goal keeps its bucket (the Savings bucket); any other transfer has none. */
+function savingsBucketFor(draft: TransactionDraft): string | null {
+  return draft.type === "transfer" && draft.savingsContribution && !draft.savingsGoalId ? draft.bucketId : null;
 }
 
 function draftFrom(input: TransactionInput): TransactionDraft {
@@ -323,8 +328,12 @@ export function saveTransaction(data: WorkspaceData, input: TransactionInput, ex
       "Destination account",
     );
     if (destinationError) return fail(data, destinationError);
-    if (draft.savingsContribution) {
+    if (draft.savingsContribution && draft.savingsGoalId) {
       if (!data.goals.some((goal) => goal.id === draft.savingsGoalId)) return fail(data, "Savings goal not found.");
+    }
+    if (draft.savingsContribution && !draft.savingsGoalId) {
+      const bucketError = usable(data.buckets, draft.bucketId, existing?.bucketId ?? null, "Budget bucket");
+      if (bucketError) return fail(data, bucketError);
     }
   }
 
@@ -364,7 +373,7 @@ export function saveTransaction(data: WorkspaceData, input: TransactionInput, ex
     accountId: draft.accountId!,
     destinationAccountId: draft.type === "transfer" ? draft.destinationAccountId : null,
     categoryId: draft.type === "transfer" || usingSplits ? null : draft.categoryId,
-    bucketId: draft.type === "expense" && !usingSplits ? draft.bucketId : null,
+    bucketId: draft.type === "expense" && !usingSplits ? draft.bucketId : savingsBucketFor(draft),
     payee: (input.payee ?? "").slice(0, 200),
     note: (input.note ?? "").slice(0, 2000),
     savingsGoalId: draft.type === "transfer" && draft.savingsContribution ? draft.savingsGoalId : null,

@@ -4,7 +4,7 @@ import { ArrowLeftRight, CalendarDays, Camera, ChevronLeft, ChevronRight, ImageU
 import { useEffect, useId, useRef, useState } from "react";
 import { addMonths, diffDays, formatDisplayDate, formatISODate, formatMonthYear, isValidISODate, lastDayOfMonth, parseISODate, todayISO } from "@/lib/domain/dates";
 import { parseCsvImport, sampleCsvTemplate, type ParsedRow } from "@/lib/domain/csv";
-import { activeAccounts } from "@/lib/domain/ledger";
+import { activeAccounts, isSavingsTransfer, savingsBucketOf } from "@/lib/domain/ledger";
 import { paydaysInMonth, paydayWorkspaceState, periodContaining } from "@/lib/domain/periods";
 import {
   ACCOUNT_TYPES,
@@ -188,7 +188,7 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
   const [bucketId, setBucketId] = useState(existing?.bucketId ?? "");
   const [payee, setPayee] = useState(existing?.payee ?? "");
   const [note, setNote] = useState(existing?.note ?? prefill?.note ?? "");
-  const [savingsContribution, setSavingsContribution] = useState(Boolean(existing?.savingsGoalId));
+  const [savingsContribution, setSavingsContribution] = useState(existing ? isSavingsTransfer(existing) : false);
   const [savingsGoalId, setSavingsGoalId] = useState(existing?.savingsGoalId ?? "");
   const [split, setSplit] = useState(existingSplits.length > 0);
   const [lines, setLines] = useState(
@@ -336,6 +336,10 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
         amount: parseMoneyInput(line.amount) ?? 0,
       }))
     : [];
+  // A savings transfer with no goal counts to this bucket. An edit keeps the bucket it was saved with.
+  const savingsBucket =
+    (existing?.type === "transfer" && existing.bucketId ? data.buckets.find((bucket) => bucket.id === existing.bucketId) : null) ??
+    savingsBucketOf(data.buckets);
   const draft = {
     type,
     amount: parsedAmount,
@@ -343,7 +347,12 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
     accountId: accountId || null,
     destinationAccountId: type === "transfer" ? destinationAccountId || null : null,
     categoryId: type === "transfer" || split ? null : categoryId || null,
-    bucketId: type === "expense" && !split ? bucketId || null : null,
+    bucketId:
+      type === "expense" && !split
+        ? bucketId || null
+        : type === "transfer" && savingsContribution && !savingsGoalId
+          ? savingsBucket?.id ?? null
+          : null,
     savingsContribution: type === "transfer" && savingsContribution,
     savingsGoalId: type === "transfer" && savingsContribution ? savingsGoalId || null : null,
     splits: draftSplits,
@@ -465,9 +474,19 @@ function TransactionDialog({ dialog }: { dialog: TransactionDialogRequest }) {
             label="Mark as a savings contribution"
           />
           {savingsContribution ? (
-            <Field label="Savings goal" htmlFor={`${formId}-goal`}>
-              <Select id={`${formId}-goal`} value={savingsGoalId} onChange={(event) => setSavingsGoalId(event.target.value)}>
-                <option value="">Choose a goal</option>
+            <Field
+              label="Savings goal (optional)"
+              htmlFor={`${formId}-goal`}
+              hint={
+                savingsGoalId
+                  ? "Adds to this goal's progress."
+                  : savingsBucket
+                    ? `With no goal, it counts to your ${savingsBucket.name} bucket.`
+                    : "Choose a goal, or add a budget bucket named Savings to count it there."
+              }
+            >
+              <Select id={`${formId}-goal`} aria-describedby={`${formId}-goal-hint`} value={savingsGoalId} onChange={(event) => setSavingsGoalId(event.target.value)}>
+                <option value="">{savingsBucket ? `No goal: count to ${savingsBucket.name}` : "No goal"}</option>
                 {data.goals.map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
               </Select>
             </Field>

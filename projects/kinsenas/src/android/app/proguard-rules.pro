@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Kinsenas's own Android classes (plugins, widget, notification service) are named in the manifest or found by
+# reflection; keep them whole in release builds.
+-keep class app.kinsenas.** { *; }

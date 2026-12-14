@@ -1,10 +1,11 @@
 import { Suspense } from "react";
 import { Shell } from "@/components/shell";
+import { PageSkeleton } from "@/components/skeletons";
 
 export default function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   return (
     <Shell>
-      <Suspense fallback={<p role="status">Loading…</p>}>{children}</Suspense>
+      <Suspense fallback={<PageSkeleton kind="cards" />}>{children}</Suspense>
     </Shell>
   );
 }

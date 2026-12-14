@@ -62,7 +62,10 @@ export function canSaveTransaction(draft: TransactionDraft): { ok: boolean; reas
     if (draft.destinationAccountId && draft.destinationAccountId === draft.accountId) {
       reasons.push("Choose a different destination account.");
     }
-    if (draft.savingsContribution && !draft.savingsGoalId) reasons.push("Choose a savings goal.");
+    // With no goal, the transfer counts to the Savings bucket instead, so one of the two is needed.
+    if (draft.savingsContribution && !draft.savingsGoalId && !draft.bucketId) {
+      reasons.push("Choose a savings goal, or add a budget bucket named Savings.");
+    }
   }
 
   return { ok: reasons.length === 0, reasons };

@@ -28,6 +28,7 @@ import { Button, Menu, MenuItem, MenuSeparator, Sheet, SheetRow } from "@/compon
 import { DialogHost } from "@/components/dialogs";
 import { NativeBridge } from "@/components/native-bridge";
 import { SyncBanner } from "@/components/sync-banner";
+import { AppReleaseBanner } from "@/components/app-release";
 import { useWorkspace, type DialogRequest } from "@/components/workspace";
 import { dueSoonCount } from "@/lib/domain/bills";
 import { todayISO } from "@/lib/domain/dates";
@@ -156,6 +157,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           className="mx-auto w-full min-w-0 max-w-[1120px] px-4 pt-4 pb-[calc(8.5rem+env(safe-area-inset-bottom))] md:px-8 md:pt-6 md:pb-12"
         >
           <SyncBanner />
+          <AppReleaseBanner />
           {children}
         </main>
         <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 print:hidden border-t border-border bg-surface/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg md:hidden">

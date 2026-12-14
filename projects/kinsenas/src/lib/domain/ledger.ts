@@ -37,10 +37,26 @@ export function inPeriod(date: string, period: Period): boolean {
   return date >= period.start && date <= period.end;
 }
 
+/** The bucket a savings transfer with no goal counts to: the active one named "Savings". */
+export function savingsBucketOf<B extends { id: string; name: string; archived: boolean }>(buckets: B[]): B | null {
+  return buckets.find((bucket) => !bucket.archived && bucket.name.trim().toLowerCase() === "savings") ?? null;
+}
+
+/** Whether a transaction is money set aside: a transfer to a savings goal, or one counted to a savings bucket. */
+export function isSavingsTransfer(transaction: { type: string; savingsGoalId: string | null; bucketId: string | null }): boolean {
+  return transaction.type === "transfer" && Boolean(transaction.savingsGoalId || transaction.bucketId);
+}
+
 export function spentForBucket(data: Pick<WorkspaceData, "transactions" | "splits">, bucketId: string, period: Period): number {
   let total = 0;
   for (const transaction of data.transactions) {
-    if (transaction.type !== "expense" || !inPeriod(transaction.date, period)) continue;
+    if (!inPeriod(transaction.date, period)) continue;
+    // A savings transfer with no goal counts to the bucket it was set aside for (the Savings bucket).
+    if (transaction.type === "transfer") {
+      if (transaction.bucketId === bucketId) total += transaction.amount;
+      continue;
+    }
+    if (transaction.type !== "expense") continue;
     const lines = data.splits.filter((split) => split.transactionId === transaction.id);
     if (lines.length > 0) {
       for (const line of lines) {

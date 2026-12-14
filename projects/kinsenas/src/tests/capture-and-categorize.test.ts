@@ -177,3 +177,33 @@ describe("spending calendar, trend and own-account transfers", () => {
     expect(copy).toMatchObject({ type: "expense", amount: expense.amount, date: "2026-12-13", accountId: expense.accountId, payee: expense.payee });
   });
 });
+
+describe("savings transfers without a goal", () => {
+  it("counts to the Savings bucket when no goal is chosen, and to the goal when one is", async () => {
+    const { saveTransaction } = await import("../lib/domain/mutate");
+    const { savingsBucketOf, spentForBucket } = await import("../lib/domain/ledger");
+    const { canSaveTransaction } = await import("../lib/domain/validation");
+    const data = buildFilledSample();
+    const savings = savingsBucketOf(data.buckets)!;
+    expect(savings.name).toBe("Savings");
+    const [from, to] = data.accounts.filter((account) => !account.archived);
+    const date = data.paydays[data.paydays.length - 2];
+    const period = { start: date, end: date };
+    const before = spentForBucket(data, savings.id, period);
+
+    const plain = { type: "transfer" as const, amount: 500, date, accountId: from.id, destinationAccountId: to.id, savingsContribution: true, savingsGoalId: null };
+    const saved = saveTransaction(data, { ...plain, bucketId: savings.id });
+    expect(saved.ok).toBe(true);
+    const added = saved.data.transactions.find((item) => item.type === "transfer" && item.amount === 500 && item.date === date)!;
+    expect(added).toMatchObject({ bucketId: savings.id, savingsGoalId: null });
+    expect(spentForBucket(saved.data, savings.id, period)).toBe(before + 500);
+
+    const goal = data.goals[0];
+    const toGoal = saveTransaction(data, { ...plain, amount: 600, savingsGoalId: goal.id, bucketId: savings.id });
+    expect(toGoal.data.transactions.find((item) => item.amount === 600 && item.date === date)).toMatchObject({ bucketId: null, savingsGoalId: goal.id });
+
+    const draft = { ...plain, categoryId: null, bucketId: null, splits: [] };
+    expect(canSaveTransaction(draft).reasons).toContain("Choose a savings goal, or add a budget bucket named Savings.");
+    expect(canSaveTransaction({ ...draft, savingsContribution: false }).ok).toBe(true);
+  });
+});

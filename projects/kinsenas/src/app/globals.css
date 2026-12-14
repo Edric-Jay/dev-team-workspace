@@ -495,6 +495,34 @@ select.control-select {
   }
 }
 
+/* Start-up splash: the mark breathes, a halo ripples out, and a short bar slides along the track. */
+@keyframes kin-splash-mark {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+@keyframes kin-splash-halo {
+  0% { opacity: 0.35; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.6); }
+}
+@keyframes kin-splash-bar {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+.splash-mark { animation: kin-splash-mark 1.8s ease-in-out infinite; }
+.splash-halo { animation: kin-splash-halo 1.8s ease-out infinite; }
+.splash-bar { animation: kin-splash-bar 1.1s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .splash-mark, .splash-halo { animation: none; }
+  .splash-halo { opacity: 0; }
+  /* The bar still shows progress, as a slow fade instead of movement. */
+  .splash-bar { animation: kin-fade-pulse 1.6s ease-in-out infinite; width: 100%; }
+}
+@keyframes kin-fade-pulse {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.8; }
+}
+
 /* Progress bars grow to a new value instead of jumping. */
 .progress-fill {
   transition: width 500ms var(--ease-out-soft);

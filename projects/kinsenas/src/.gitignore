@@ -44,6 +44,11 @@ next-env.d.ts
 # android build outputs
 /dist/
 
+# release signing: the key and its passwords never go in git
+/android/keystore.properties
+*.jks
+*.keystore
+
 # sample import files (bank exports hold personal data)
 /import-samples/
 

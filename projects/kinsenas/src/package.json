@@ -12,6 +12,7 @@
     "test": "vitest run",
     "build:android": "node scripts/build-android.mjs",
     "apk": "node scripts/build-apk.mjs",
+    "apk:release": "node scripts/build-apk.mjs --release",
     "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
